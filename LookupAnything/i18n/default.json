@@ -384,6 +384,37 @@
     "item.recipes-for-machine.too-complex": "Some machine rules are too dynamic to display.",
     "item.number-owned.summary": "you own {{count}} of these",
     "item.number-owned-flavored.summary": "you own {{count}} ({{name}}) or {{baseCount}} ({{baseName}}) of these", // e.g. "you own 5 (Sturgeon Roe) or 20 (Roe) of these"
+
+    // owned places
+    "item.owned-places.show": "{{summary}} (show {{count}} places)",
+    "item.owned-places.entry": "{{name}}: {{amount}}", // amount is a count or a list like "5 Sturgeon Roe, 15 Salmon Roe"
+    "item.owned-places.flavor": "{{count}} {{name}}",
+    "item.owned-places.multiple-containers": "{{count}} x {{name}}", // e.g. "2 x Chest"
+    "item.owned-places.numbered-location": "{{name}} {{number}}", // e.g. "Deluxe Coop 2"
+    "item.owned-places.location-position": "{{name}} ({{position}})", // e.g. "Deluxe Coop (near Silo)"
+    "item.owned-places.near": "near {{name}}",
+    "item.owned-places.area.north-west": "north-west",
+    "item.owned-places.area.north": "north",
+    "item.owned-places.area.north-east": "north-east",
+    "item.owned-places.area.west": "west",
+    "item.owned-places.area.center": "centre",
+    "item.owned-places.area.east": "east",
+    "item.owned-places.area.south-west": "south-west",
+    "item.owned-places.area.south": "south",
+    "item.owned-places.area.south-east": "south-east",
+    "item.owned-places.carried": "Carried by you",
+    "item.owned-places.placed": "Placed",
+    "item.owned-places.silos": "Silos",
+    "item.owned-places.fridge": "Fridge",
+    "item.owned-places.junimo-chests": "Junimo Chests (shared)",
+    "item.owned-places.unknown-location": "Unknown location",
+    "item.owned-places.cabin": "Cabin",
+    "item.owned-places.cabin-owned": "Cabin ({{owner}})",
+    "item.owned-places.cellar": "Cellar",
+    "item.owned-places.cellar-owned": "Cellar ({{owner}})",
+    "item.owned-places.cellar-unused": "Unused cellar {{number}}",
+    "item.owned-places.island-farmhouse": "Ginger Island Farmhouse",
+    "item.owned-places.skull-cavern-entrance": "Skull Cavern Entrance",
     "item.number-crafted.summary": "you made {{count}} of these",
     "item.internal-id.summary": "{{itemId}} (globally unique 'qualified ID': {{qualifiedItemId}})",
 
@@ -806,6 +837,8 @@
 
     "config.collapse-fields.building-recipes.name": "Building lookup: recipes",
     "config.collapse-fields.item-recipes.name": "Item lookup: recipes",
+    "config.collapse-fields.item-owned-places.name": "Item lookup: owned places",
+    "config.collapse-fields.item-owned-places.desc": "If an owned item is in more places than this, the lookup menu will replace the list with a clickable link to expand it.",
     "config.collapse-fields.npc-gift-tastes.name": "NPC lookup: gift tastes",
     "config.collapse-fields.any.desc": "If the field contains this many values, the lookup menu will replace the list with a clickable 'show X values' link to expand it.",
 

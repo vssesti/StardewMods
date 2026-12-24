@@ -23,6 +23,7 @@ using Pathoschild.Stardew.LookupAnything.Framework.Data;
 using Pathoschild.Stardew.LookupAnything.Framework.ItemScanning;
 using Pathoschild.Stardew.LookupAnything.Framework.Models;
 using Pathoschild.Stardew.LookupAnything.Framework.Models.FishData;
+using Pathoschild.Stardew.LookupAnything.Framework.OwnedItems;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 using StardewValley;
@@ -253,18 +254,20 @@ internal class GameHelper
             .Distinct(); // fix rare issue where the game duplicates an NPC (seems to happen when the player's child is born)
     }
 
-    /// <summary>Count how many of an item the player owns.</summary>
-    /// <param name="item">The item to count.</param>
-    /// <param name="flavorSpecific">If the item has a preserved item, whether to only include items with the same preserved item.</param>
-    public int CountOwnedItems(Item item, bool flavorSpecific)
+    /// <summary>Get how many of an item the player owns, and where they are.</summary>
+    /// <param name="item">The item to find.</param>
+    public OwnedBreakdown GetOwnedBreakdown(Item item)
     {
-        return (
-            from found in this.GetAllOwnedItems()
-            let foundItem = found.Item
-            where this.AreEquivalent(foundItem, item, flavorSpecific)
-            let canStack = foundItem.canStackWith(foundItem)
-            select canStack ? found.GetCount() : 1
-        ).Sum();
+        FoundItem[] ownedItems = this.GetAllOwnedItems().ToArray();
+        OwnedItemLocator locator = new(this, ownedItems);
+
+        return OwnedBreakdown.Create(
+            flavorId: OwnedItemLocator.GetFlavorId(item),
+            copies: ownedItems
+                .Where(found => this.AreEquivalent(found.Item, item))
+                .Select(locator.Locate)
+                .ToArray()
+        );
     }
 
     /// <summary>Get whether the specified NPC has social data like a birthday and gift tastes.</summary>
@@ -479,7 +482,7 @@ internal class GameHelper
     {
         return this
             .GetRecipes()
-            .Where(recipe => this.AreEquivalent(item, recipe.TryCreateItem(item), flavorSpecific: false));
+            .Where(recipe => this.AreEquivalent(item, recipe.TryCreateItem(item)));
     }
 
     /// <summary>Get the recipes for a given machine.</summary>
@@ -702,18 +705,13 @@ internal class GameHelper
     /// <summary>Get whether two items are the same type (ignoring flavor text like 'blueberry wine' vs 'cranberry wine').</summary>
     /// <param name="a">The first item to compare.</param>
     /// <param name="b">The second item to compare.</param>
-    /// <param name="flavorSpecific">Whether to only match items with the same preserved item.</param>
-    private bool AreEquivalent(Item? a, Item? b, bool flavorSpecific)
+    private bool AreEquivalent(Item? a, Item? b)
     {
         return
             a != null
             && b != null
             && a.QualifiedItemId == b.QualifiedItemId
-            && (a as Chest)?.fridge.Value == (b as Chest)?.fridge.Value
-            && (
-                !flavorSpecific
-                || (a as SObject)?.GetPreservedItemId() == (b as SObject)?.GetPreservedItemId()
-            );
+            && (a as Chest)?.fridge.Value == (b as Chest)?.fridge.Value;
     }
 
     /// <summary>Get all machine recipes, including those from mods like Producer Framework Mod.</summary>

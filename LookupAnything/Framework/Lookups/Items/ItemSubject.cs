@@ -12,6 +12,7 @@ using Pathoschild.Stardew.LookupAnything.Framework.Data;
 using Pathoschild.Stardew.LookupAnything.Framework.DataMinedValues;
 using Pathoschild.Stardew.LookupAnything.Framework.Fields;
 using Pathoschild.Stardew.LookupAnything.Framework.Models;
+using Pathoschild.Stardew.LookupAnything.Framework.OwnedItems;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 using StardewValley;
@@ -397,7 +398,8 @@ internal class ItemSubject : BaseSubject
         if (showInventoryFields && !isCrop)
         {
             // owned
-            yield return new GenericField(I18n.Item_NumberOwned(), this.GetNumberOwnedText(item));
+            OwnedBreakdown owned = this.GameHelper.GetOwnedBreakdown(item);
+            yield return new OwnedItemsField(I18n.Item_NumberOwned(), this.GetNumberOwnedText(item, owned), owned, this.CollapseFieldsConfig);
 
             // times crafted
             RecipeModel[] recipes = this.GameHelper
@@ -947,25 +949,20 @@ internal class ItemSubject : BaseSubject
     }
 
     /// <summary>Get a text summary of the number of an item owned by the player.</summary>
-    /// <param name="item">The item to count in the world.</param>
-    private string GetNumberOwnedText(Item item)
+    /// <param name="item">The item which was counted.</param>
+    /// <param name="owned">The owned items.</param>
+    private string GetNumberOwnedText(Item item, OwnedBreakdown owned)
     {
-        // get counts
-        int baseCount = this.GameHelper.CountOwnedItems(item, flavorSpecific: false);
-        int flavoredCount = item is SObject
-            ? this.GameHelper.CountOwnedItems(item, flavorSpecific: true)
-            : baseCount;
-
         // show flavored + base count
-        if (baseCount != flavoredCount)
+        if (owned.BaseCount != owned.Count)
         {
             ParsedItemData? baseData = ItemRegistry.GetData(item.QualifiedItemId);
             if (baseData != null)
-                return I18n.Item_NumberOwnedFlavored_Summary(name: item.Name, count: flavoredCount, baseName: baseData.DisplayName, baseCount: baseCount);
+                return I18n.Item_NumberOwnedFlavored_Summary(name: item.Name, count: owned.Count, baseName: baseData.DisplayName, baseCount: owned.BaseCount);
         }
 
-        // show flavored count only
-        return I18n.Item_NumberOwned_Summary(count: flavoredCount);
+        // show listed count only
+        return I18n.Item_NumberOwned_Summary(count: owned.Count);
     }
 
     /// <summary>Get the translated name for a bundle's area.</summary>

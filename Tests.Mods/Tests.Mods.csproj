@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ContentPatcher\ContentPatcher.csproj" />
+    <ProjectReference Include="..\LookupAnything\LookupAnything.csproj" />
   </ItemGroup>
 
   <ItemGroup>

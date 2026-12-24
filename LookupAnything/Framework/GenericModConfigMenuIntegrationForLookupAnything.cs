@@ -151,6 +151,14 @@ internal class GenericModConfigMenuIntegrationForLookupAnything : IGenericModCon
                 max: 1000
             )
             .AddNumberField(
+                name: I18n.Config_CollapseFields_ItemOwnedPlaces_Name,
+                tooltip: I18n.Config_CollapseFields_ItemOwnedPlaces_Desc,
+                get: config => config.CollapseLargeFields.ItemOwnedPlaces,
+                set: (config, value) => config.CollapseLargeFields.ItemOwnedPlaces = value,
+                min: 1,
+                max: 1000
+            )
+            .AddNumberField(
                 name: I18n.Config_CollapseFields_NpcGiftTastes_Name,
                 tooltip: I18n.Config_CollapseFields_Any_Desc,
                 get: config => config.CollapseLargeFields.NpcGiftTastes,

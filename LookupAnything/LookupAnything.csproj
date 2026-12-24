@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="Pathoschild.Stardew.ModBuildConfig" />
-    <PackageReference Include="Pathoschild.Stardew.ModTranslationClassBuilder" />
+    <PackageReference Include="Pathoschild.Stardew.ModTranslationClassBuilder" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
