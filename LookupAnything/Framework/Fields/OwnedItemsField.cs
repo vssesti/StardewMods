@@ -44,7 +44,7 @@ internal class OwnedItemsField : GenericField
         this.Summary = summary;
         this.Lines = owned.Groups.SelectMany(this.GetLines).ToArray();
 
-        if (collapseConfig.Enabled && owned.PlaceCount > collapseConfig.ItemOwnedPlaces)
+        if (owned.ShouldCollapse(collapseConfig))
             this.CollapseByDefault(I18n.Item_OwnedPlaces_Show(summary: summary, count: owned.PlaceCount));
     }
 

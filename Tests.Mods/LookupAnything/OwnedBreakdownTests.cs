@@ -2,6 +2,7 @@ using System.Linq;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
 using NUnit.Framework;
+using Pathoschild.Stardew.LookupAnything.Framework;
 using Pathoschild.Stardew.LookupAnything.Framework.OwnedItems;
 
 namespace Pathoschild.Stardew.Tests.Mods.LookupAnything;
@@ -138,6 +139,30 @@ internal class OwnedBreakdownTests
         );
         owned.Count.Should().Be(21);
         owned.BaseCount.Should().Be(21);
+    }
+
+    /// <summary>Test that a copy is still counted and listed if its location, container, and position are unknown.</summary>
+    [Test]
+    public void Create_WithUnknownPlace()
+    {
+        OwnedBreakdown owned = OwnedBreakdown.Create(null, [
+            InChest("Farm", 5),
+            Copy("Unknown location", 2) with { Name = "unknown" }
+        ]);
+
+        Describe(owned).Should().Equal("Farm: 5", "- Chest: 5", "Unknown location: 2", "- unknown: 2");
+        owned.Count.Should().Be(7);
+    }
+
+    /// <summary>Test that the list is only collapsed when there are more than ten places by default.</summary>
+    [TestCase(10, true, false)]
+    [TestCase(11, true, true)]
+    [TestCase(11, false, false)]
+    public void ShouldCollapse(int places, bool enabled, bool expected)
+    {
+        OwnedBreakdown owned = OwnedBreakdown.Create(null, Enumerable.Range(1, places).Select(i => InChest("Farm", 1, name: $"Chest {i}")).ToArray());
+
+        owned.ShouldCollapse(new ModCollapseLargeFieldsConfig { Enabled = enabled }).Should().Be(expected);
     }
 
     /// <summary>Test that the result is empty if the player doesn't own the item.</summary>

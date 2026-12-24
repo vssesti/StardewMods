@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
@@ -25,6 +26,14 @@ internal class OwnedItemLocator
 
     /// <summary>The group key for items shared between Junimo Chests.</summary>
     private static readonly object JunimoChestsKey = new();
+
+    /// <summary>The qualified IDs for items which use the preserved item ID field for something other than a flavor.</summary>
+    private static readonly HashSet<string> ItemsWithoutFlavor =
+    [
+        "(O)463", // drum block (pitch)
+        "(O)464", // flute block (pitch)
+        "(BC)126" // alien rarecrow (worn hat)
+    ];
 
     /// <summary>Provides utility methods for interacting with the game code.</summary>
     private readonly GameHelper GameHelper;
@@ -64,11 +73,20 @@ internal class OwnedItemLocator
     /// <param name="item">The item to check.</param>
     public static string? GetFlavorId(Item item)
     {
-        if (item is not SObject obj)
+        return item is SObject obj
+            ? OwnedItemLocator.GetFlavorId(obj.QualifiedItemId, obj.GetPreservedItemId())
+            : null;
+    }
+
+    /// <summary>Get the unique ID for an item's flavor, or <c>null</c> if it has none.</summary>
+    /// <param name="qualifiedItemId">The qualified item ID.</param>
+    /// <param name="preservedItemId">The preserved item ID set on the item, if any.</param>
+    public static string? GetFlavorId(string qualifiedItemId, string? preservedItemId)
+    {
+        if (OwnedItemLocator.ItemsWithoutFlavor.Contains(qualifiedItemId))
             return null;
 
-        return obj.GetPreservedItemId()
-            ?? (obj.QualifiedItemId == "(O)340" ? SObject.WildHoneyPreservedId : null);
+        return preservedItemId ?? (qualifiedItemId == "(O)340" ? SObject.WildHoneyPreservedId : null);
     }
 
     /// <summary>Get where an item is in the world.</summary>
@@ -178,12 +196,19 @@ internal class OwnedItemLocator
     /// <returns>Returns the tile position (which is zero if the house has no kitchen), or <c>null</c> if the item isn't the fridge.</returns>
     private Point? GetFridgePosition(GameLocation location, Item item)
     {
-        return location switch
+        (Point position, Func<Point?>? getFromMap) = location switch
         {
-            FarmHouse house when object.ReferenceEquals(house.fridge.Value, item) => house.fridgePosition,
-            IslandFarmHouse house when object.ReferenceEquals(house.fridge.Value, item) => house.fridgePosition,
-            _ => null
+            FarmHouse house when object.ReferenceEquals(house.fridge.Value, item) => (house.fridgePosition, house.GetFridgePositionFromMap),
+            IslandFarmHouse house when object.ReferenceEquals(house.fridge.Value, item) => (house.fridgePosition, house.GetFridgePositionFromMap),
+            _ => (Point.Zero, (Func<Point?>?)null)
         };
+        if (getFromMap is null)
+            return null;
+
+        // the game may not cache the position until the player enters the house
+        if (position == Point.Zero && location.map != null)
+            position = getFromMap() ?? Point.Zero;
+        return position;
     }
 
     /****
@@ -279,7 +304,8 @@ internal class OwnedItemLocator
     /// <param name="ignoreSameName">Whether to ignore landmarks with the same name as the <paramref name="self"/> building.</param>
     private PositionLabel? GetPosition(GameLocation location, Rectangle tileArea, Building? self, bool ignoreSameName = false)
     {
-        if (location.Map?.Layers.FirstOrDefault() is not { } layer)
+        // use the field, since the property may reload the map
+        if (location.map?.Layers.FirstOrDefault() is not { } layer)
             return null;
 
         Point mapSize = new(layer.LayerWidth, layer.LayerHeight);

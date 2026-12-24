@@ -42,6 +42,13 @@ internal record OwnedBreakdown(int Count, int BaseCount, OwnedGroup[] Groups)
     /*********
     ** Public methods
     *********/
+    /// <summary>Get whether there are too many places to list by default.</summary>
+    /// <param name="config">When to collapse large fields.</param>
+    public bool ShouldCollapse(ModCollapseLargeFieldsConfig config)
+    {
+        return config.Enabled && this.PlaceCount > config.ItemOwnedPlaces;
+    }
+
     /// <summary>Summarize where an item is.</summary>
     /// <param name="flavorId">The unique ID for the flavor to list, or <c>null</c> to list every flavor.</param>
     /// <param name="copies">The matching items owned by the player, regardless of flavor.</param>
