@@ -80,7 +80,7 @@ internal static class SpawnItems
 
         // other query
         bool isComplete = SpawnItems.CompleteQueries.Contains(key);
-        SpawnItem[] items = SpawnItems.RunQuery(query, perItemCondition);
+        SpawnItem[] items = SpawnItems.RunQuery(query, perItemCondition, location);
         if (isComplete)
         {
             return items
@@ -94,7 +94,7 @@ internal static class SpawnItems
         if (items.Length <= 1)
         {
             for (int i = 1; i < SpawnItems.QuerySamples; i++)
-                found.AddRange(SpawnItems.RunQuery(query, perItemCondition));
+                found.AddRange(SpawnItems.RunQuery(query, perItemCondition, location));
         }
         return found.Distinct().ToArray();
     }
@@ -127,9 +127,10 @@ internal static class SpawnItems
     /// <summary>Run an item query once.</summary>
     /// <param name="query">The item query.</param>
     /// <param name="perItemCondition">The game state query which each produced item must match, if any.</param>
-    private static SpawnItem[] RunQuery(string query, string? perItemCondition)
+    /// <param name="location">The location where the item is found, or <c>null</c> for the current location.</param>
+    private static SpawnItem[] RunQuery(string query, string? perItemCondition, GameLocation? location)
     {
-        ItemQueryContext context = new(null, Game1.player, Game1.random, "where to find");
+        ItemQueryContext context = new(location, Game1.player, Game1.random, "where to find");
         return ItemQueryResolver
             .TryResolve(query, context, ItemQuerySearchMode.AllOfTypeItem, perItemCondition, logError: (_, error) => throw new FormatException($"Invalid item query '{query}': {error}."))
             .Select(result => (Item)result.Item)

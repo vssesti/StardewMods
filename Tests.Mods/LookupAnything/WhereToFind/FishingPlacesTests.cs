@@ -6,7 +6,11 @@ using NUnit.Framework;
 using Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 using StardewValley;
 using StardewValley.Buildings;
+using StardewValley.GameData.LocationContexts;
+using StardewValley.GameData.Locations;
 using StardewValley.Tools;
+using xTile.Layers;
+using xTile.Tiles;
 
 namespace Pathoschild.Stardew.Tests.Mods.LookupAnything.WhereToFind;
 
@@ -89,7 +93,7 @@ internal class FishingPlacesTests
 
         FishingPlacesTests.Find()
             .Where(p => p.IsFarm)
-            .Select(p => p.Name.Name.Replace("Sunny Farm (", "").Replace(")", "") + (p.SpotEntries != null ? ", spot" : ""))
+            .Select(p => p.Name.Names.Single().Replace("Sunny Farm (", "").Replace(")", "") + (p.SpotEntries != null ? ", spot" : ""))
             .Should().BeEquivalentTo(expected);
     }
 
@@ -153,7 +157,7 @@ internal class FishingPlacesTests
                     }
                 }
             }
-            place.Depth.Should().Be(deepest, place.Name.Name);
+            place.Depth.Should().Be(deepest, place.Name.Names[0]);
         }
     }
 
@@ -191,6 +195,87 @@ internal class FishingPlacesTests
     }
 
 
+    /// <summary>Test that water inside a building is found.</summary>
+    [Test]
+    public void BuildingInterior()
+    {
+        GameWorld.Load();
+        Building building = new("Shed", new Vector2(60, 15));
+        building.indoors.Value = new GameLocation("Maps\\Woods", "Example.Mod_Interior") { ParentBuilding = building };
+        Game1.getFarm().buildings.Add(building);
+        try
+        {
+            FishingPlacesTests.Describe(_ => true).Should().Contain("Shed: 3");
+        }
+        finally
+        {
+            Game1.getFarm().buildings.Remove(building);
+        }
+    }
+
+    /// <summary>Test that a festival location with a door to a normal location doesn't limit that location to the festival.</summary>
+    [Test]
+    public void FestivalDoor()
+    {
+        GameWorld.Load();
+        string[] before = FishingPlacesTests.Describe(_ => true);
+
+        Layer layer = Game1.getLocationFromName("BeachNightMarket").map.GetLayer("Buildings");
+        Tile tile = Enumerable.Range(0, layer.LayerWidth).Select(x => layer.Tiles[x, 20]).First(p => p != null && !p.Properties.ContainsKey("Action"));
+        tile.Properties["Action"] = "Warp 10 10 Woods";
+        try
+        {
+            FishingPlacesTests.Describe(_ => true).Should().Equal(before);
+        }
+        finally
+        {
+            tile.Properties.Remove("Action");
+        }
+    }
+
+    /// <summary>Test that the maps are only read again when something changed.</summary>
+    [Test]
+    public void Cache()
+    {
+        GameWorld.Load("Standard");
+        FishingPlaces places = new(new SourceReader(new TestMonitor(null)));
+        FishingPlace[] first = places.GetAll();
+        places.GetAll().Should().BeSameAs(first);
+
+        // next day
+        Game1.dayOfMonth++;
+        FishingPlace[] nextDay = places.GetAll();
+        nextDay.Should().NotBeSameAs(first);
+
+        // reloaded save
+        GameWorld.Load("Riverland");
+        FishingPlace[] reloaded = places.GetAll();
+        reloaded.Should().NotBeSameAs(nextDay);
+        reloaded.Count(p => p.IsFarm).Should().Be(3);
+
+        // changed data
+        Game1.locationData = new Dictionary<string, LocationData>(Game1.locationData);
+        places.GetAll().Should().NotBeSameAs(reloaded);
+    }
+
+    /// <summary>Test which weather is possible in regions added by other mods.</summary>
+    [Test]
+    public void Weather()
+    {
+        GameWorld.Load();
+        LocationContextData context = Game1.locationContextData["Example"] = new LocationContextData { AllowRainTotem = false };
+        LocationClimate climate = new(Game1.getLocationFromName("Town"), "Example", null);
+
+        climate.GetWeathers(null).Should().Equal([false], because: "it's sunny if there's no matching weather");
+        context.WeatherConditions = [new() { Id = "rain", Weather = "Rain", Condition = "RANDOM 0.3" }];
+        climate.GetWeathers(null).Should().Equal(false, true);
+        context.WeatherConditions = [new() { Id = "rain", Weather = "Rain" }];
+        climate.GetWeathers(null).Should().Equal(true);
+        context.CopyWeatherFromLocation = "Desert";
+        climate.GetWeathers(null).Should().Equal(false);
+    }
+
+
     /*********
     ** Private methods
     *********/
@@ -206,7 +291,7 @@ internal class FishingPlacesTests
     {
         return FishingPlacesTests.Find()
             .Where(filter)
-            .Select(p => $"{p.Name.Name}: {p.Depth}{(p.SpotEntries != null ? ", spot" : "")}{(p.Festival != null ? $", {p.Festival.Id}" : "")}{(p.OpenTime > 600 ? $", from {p.OpenTime}" : "")}")
+            .Select(p => $"{string.Join(" or ", p.Name.Names)}: {p.Depth}{(p.SpotEntries != null ? ", spot" : "")}{(p.Festival != null ? $", {p.Festival.Id}" : "")}{(p.OpenTime > 600 ? $", from {p.OpenTime}" : "")}")
             .ToArray();
     }
 }

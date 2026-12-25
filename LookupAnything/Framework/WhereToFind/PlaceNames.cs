@@ -41,25 +41,55 @@ internal class PlaceNames
     /// <param name="mapHeight">The height of the map in tiles.</param>
     public PlaceNames(GameLocation location, bool useAreas, int mapWidth, int mapHeight)
     {
-        this.LocationId = location is Farm ? $"Farm_{Game1.GetFarmTypeKey()}" : location.Name;
+        this.LocationId = PlaceNames.GetLocationId(location);
         this.UseAreas = useAreas;
         this.MapSize = new Vector2(mapWidth, mapHeight);
-        this.Location = PlaceNames.GetLocationName(this.LocationId, location);
+        this.Location = PlaceNames.GetLocationName(location);
     }
 
-    /// <summary>Get the names for the parts of a location's water.</summary>
-    /// <param name="areas">The parts to name.</param>
-    public string[] GetForAreas(IReadOnlyCollection<FishingPlaces.Water> areas)
+    /// <summary>Get the display name for a location.</summary>
+    /// <param name="location">The location.</param>
+    public static string GetLocationName(GameLocation location)
     {
-        if (areas.Count == 1 && !this.IsFarm())
-            return [this.Location];
+        string id = PlaceNames.GetLocationId(location);
+        string name = new DataParser().GetLocationDisplayName(id, location.GetData());
+        if (name != id)
+            return name;
 
-        string?[] names = areas.Select(area => this.UseAreas ? this.GetAreaName(area.AreaId) : null).ToArray();
-        return areas
-            .Select((area, i) => names[i] != null && names.Count(p => p == names[i]) == 1
-                ? names[i]!
-                : this.GetDirectionName(area)
-            )
+        // locations without a name in the data
+        name = id switch
+        {
+            "BoatTunnel" => I18n.Item_WhereToFind_Place_BoatTunnel(),
+            "IslandFarmCave" => I18n.Item_WhereToFind_Place_IslandFarmCave(),
+            _ => location.ParentBuilding is Building building ? TokenParser.ParseText(building.GetData()?.Name) : ""
+        };
+        return !string.IsNullOrWhiteSpace(name)
+            ? name
+            : id;
+    }
+
+    /// <summary>Get the names for each part of a location's water.</summary>
+    /// <param name="parts">The parts to name, each split into the areas which give the same catches.</param>
+    /// <returns>Returns one or more names for each part.</returns>
+    public string[][] GetForParts(FishingPlaces.Water[][] parts)
+    {
+        if (parts.Length == 1 && !this.LocationId.StartsWith("Farm_"))
+            return [[this.Location]];
+
+        // get area names, unless different parts have the same one
+        string?[][] names = parts.Select(part => part.Select(area => this.UseAreas ? this.GetAreaName(area.AreaId) : null).ToArray()).ToArray();
+        HashSet<string?> duplicates = names.SelectMany(p => p.Distinct()).GroupBy(p => p).Where(p => p.Count() > 1).Select(p => p.Key).ToHashSet();
+
+        // use the direction of the largest area without a name
+        return parts
+            .Select((part, i) =>
+            {
+                List<string> result = names[i].Where(name => name != null && !duplicates.Contains(name)).Distinct().ToList()!;
+                int unnamed = Array.FindIndex(names[i], name => name is null || duplicates.Contains(name));
+                if (unnamed != -1)
+                    result.Add(this.GetDirectionName(part[unnamed]));
+                return result.ToArray();
+            })
             .ToArray();
     }
 
@@ -83,31 +113,13 @@ internal class PlaceNames
     /*********
     ** Private methods
     *********/
-    /// <summary>Get whether this is the player's farm, where a part can be named even if it's the only one.</summary>
-    private bool IsFarm()
-    {
-        return this.LocationId.StartsWith("Farm_");
-    }
-
-    /// <summary>Get the display name for a location.</summary>
-    /// <param name="id">The location's ID in the data.</param>
+    /// <summary>Get a location's ID in the data.</summary>
     /// <param name="location">The location.</param>
-    private static string GetLocationName(string id, GameLocation location)
+    private static string GetLocationId(GameLocation location)
     {
-        string name = new DataParser().GetLocationDisplayName(id, location.GetData());
-        if (name != id)
-            return name;
-
-        // locations without a name in the data
-        name = id switch
-        {
-            "BoatTunnel" => I18n.Item_WhereToFind_Place_BoatTunnel(),
-            "IslandFarmCave" => I18n.Item_WhereToFind_Place_IslandFarmCave(),
-            _ => location.ParentBuilding is Building building ? TokenParser.ParseText(building.GetData()?.Name) : ""
-        };
-        return !string.IsNullOrWhiteSpace(name)
-            ? name
-            : id;
+        return location is Farm
+            ? $"Farm_{Game1.GetFarmTypeKey()}"
+            : location.Name;
     }
 
     /// <summary>Get the display name for a fishing area, if it has one.</summary>

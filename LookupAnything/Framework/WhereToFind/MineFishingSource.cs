@@ -64,7 +64,7 @@ internal class MineFishingSource : IItemSource
                 continue;
 
             // get line
-            FishingPlace place = new(tile, FishingSetup.MaxDepth, climate, new FishingArea("", "", []), 0);
+            FishingPlace place = new(tile, FishingSetup.MaxDepth, climate, new FishingArea("", []), 0);
             foreach (FishingLine line in FishingLines.GetLines(itemId, ways, current, place, [catches], (setup, moment, assume) => MineFishingSource.GetOdds(floor, catches, setup, moment, assume).GetValueOrDefault(itemId)))
             {
                 if (line.Line != null)

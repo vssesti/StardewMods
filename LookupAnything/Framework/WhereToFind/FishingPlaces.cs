@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xna.Framework;
 using StardewValley;
-using StardewValley.Extensions;
 using StardewValley.GameData.Locations;
 using StardewValley.Locations;
 using StardewValley.Tools;
 using xTile.Layers;
+using xTile.ObjectModel;
 
 namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 
@@ -34,6 +34,9 @@ internal class FishingPlaces
     /// <summary>The game state for which the places were found.</summary>
     private object? CacheKey;
 
+    /// <summary>The farm for which the places were found.</summary>
+    private GameLocation? CacheFarm;
+
 
     /*********
     ** Public methods
@@ -49,10 +52,12 @@ internal class FishingPlaces
     /// <remarks>Reading the maps is slow, so this only happens once per day unless the locations or their data change.</remarks>
     public FishingPlace[] GetAll()
     {
-        object key = (Game1.game1, Game1.uniqueIDForThisGame, Game1.Date.TotalDays, Game1.locations.Count, Game1.getLocationFromName("Farm"), Game1.locationData);
-        if (!key.Equals(this.CacheKey))
+        GameLocation? farm = Game1.getLocationFromName("Farm");
+        object key = (Game1.game1, Game1.uniqueIDForThisGame, Game1.Date.TotalDays, LocalizedContentManager.CurrentLanguageCode, Game1.locations.Count, Game1.locationData);
+        if (!key.Equals(this.CacheKey) || !object.ReferenceEquals(farm, this.CacheFarm)) // the game considers locations equal if they have the same name, even if the save was reloaded
         {
             this.Cache = this.Find().ToArray();
+            this.CacheFarm = farm;
             this.CacheKey = key;
         }
 
@@ -81,14 +86,13 @@ internal class FishingPlaces
     private IEnumerable<FishingPlace> Find()
     {
         PassiveFestival[] festivals = PassiveFestival.GetAll().ToArray();
-        Dictionary<string, (PassiveFestival Festival, int OpenTime)> onlyInFestival = this.GetFestivalLocations(festivals);
-
         List<GameLocation> locations = [];
         Utility.ForEachLocation(location =>
         {
             locations.Add(location);
             return true;
         });
+        Dictionary<string, (PassiveFestival Festival, int OpenTime)> onlyInFestival = FishingPlaces.GetFestivalLocations(festivals, locations);
 
         foreach (GameLocation location in locations)
         {
@@ -119,41 +123,57 @@ internal class FishingPlaces
 
     /// <summary>Get the locations which can only be entered from a location that exists during a passive festival, like the submarine in the Night Market.</summary>
     /// <param name="festivals">The passive festivals.</param>
+    /// <param name="locations">Every location.</param>
     /// <returns>Returns the festival for each location's name, and the time when the player can enter it.</returns>
-    private Dictionary<string, (PassiveFestival Festival, int OpenTime)> GetFestivalLocations(PassiveFestival[] festivals)
+    private static Dictionary<string, (PassiveFestival Festival, int OpenTime)> GetFestivalLocations(PassiveFestival[] festivals, IReadOnlyCollection<GameLocation> locations)
     {
-        Dictionary<string, (PassiveFestival, int)> locations = [];
+        // get doors in festival locations
+        Dictionary<string, (PassiveFestival, int)> found = [];
+        HashSet<string> festivalIds = [];
         foreach (PassiveFestival festival in festivals)
         {
             foreach ((string replacedId, string newId) in festival.GetReplacedLocations())
             {
-                if (Game1.getLocationFromName(replacedId) is not { map: not null } replaced || Game1.getLocationFromName(newId) is not { map: not null } location || replaced == location)
+                if (newId == replacedId || Game1.getLocationFromName(newId) is not { map: not null } location)
                     continue;
 
-                HashSet<string> usualExits = FishingPlaces.GetDoors(replaced).Select(p => p.LocationId).ToHashSet();
+                festivalIds.Add(newId);
                 foreach ((string locationId, int openTime) in FishingPlaces.GetDoors(location))
-                {
-                    if (!usualExits.Contains(locationId))
-                        locations.TryAdd(locationId, (festival, openTime));
-                }
+                    found.TryAdd(locationId, (festival, openTime));
             }
         }
-        return locations;
+        if (found.Count == 0)
+            return found;
+
+        // ignore locations which can be entered from anywhere else
+        foreach (GameLocation location in locations)
+        {
+            if (location.map is null || festivalIds.Contains(location.Name) || found.ContainsKey(location.Name))
+                continue;
+
+            foreach ((string locationId, _) in FishingPlaces.GetDoors(location))
+                found.Remove(locationId);
+            foreach (Warp warp in location.warps)
+                found.Remove(warp.TargetName);
+        }
+        return found;
     }
 
     /// <summary>Get the doors in a location which lead to another one.</summary>
     /// <param name="location">The location which has the doors.</param>
     private static IEnumerable<(string LocationId, int OpenTime)> GetDoors(GameLocation location)
     {
-        Layer layer = location.map.RequireLayer("Buildings");
+        if (location.map.GetLayer("Buildings") is not { } layer)
+            yield break;
+
         for (int x = 0; x < layer.LayerWidth; x++)
         {
             for (int y = 0; y < layer.LayerHeight; y++)
             {
-                if (layer.Tiles[x, y] is null)
+                if (layer.Tiles[x, y] is not { } tile || !(tile.Properties.TryGetValue("Action", out PropertyValue? property) || tile.TileIndexProperties.TryGetValue("Action", out property)))
                     continue;
 
-                string[] action = ArgUtility.SplitBySpace(location.doesTileHaveProperty(x, y, "Action", "Buildings"));
+                string[] action = ArgUtility.SplitBySpace(property?.ToString());
                 switch (ArgUtility.Get(action, 0))
                 {
                     case "LockedDoorWarp" when ArgUtility.TryGetInt(action, 4, out int openTime, out _):
@@ -185,7 +205,7 @@ internal class FishingPlaces
             ? [location.Name, fishOverride.LocationId]
             : [location.Name];
         foreach (string id in sources)
-            AddLimits(id, id == location.Name ? location : Game1.getLocationFromName(id), null, []);
+            AddLimits(id, id == location.Name ? location : Game1.getLocationFromName(id), null, tile => tile, isSameTile: true, []);
 
         // group water by the entries which apply there
         Water?[,] water = new Water?[layer.LayerWidth, layer.LayerHeight];
@@ -218,11 +238,11 @@ internal class FishingPlaces
             .Select(group => group.OrderByDescending(p => p.Count).ToArray())
             .ToArray();
         PlaceNames names = new(named, usesAreas || named != location, layer.LayerWidth, layer.LayerHeight);
-        string[] areaNames = names.GetForAreas(areas.Select(p => p[0]).ToArray());
+        string[][] partNames = names.GetForParts(areas);
         for (int i = 0; i < areas.Length; i++)
         {
             Water deepest = areas[i].MaxBy(p => p.Depth)!;
-            yield return new FishingPlace(new FishingTile(location, deepest.Tile, null), deepest.Depth, climate, new FishingArea(names.Location, areaNames[i], areaNames), Size: areas[i].Sum(p => p.Count));
+            yield return new FishingPlace(new FishingTile(location, deepest.Tile, null), deepest.Depth, climate, new FishingArea(names.Location, partNames[i], i, areas.Length), Size: areas[i].Sum(p => p.Count));
         }
 
         // get special spots
@@ -250,11 +270,11 @@ internal class FishingPlaces
                 }
             }
             if (best != null)
-                yield return new FishingPlace(new FishingTile(location, best.Tile, bestPlayer), best.Depth, climate, new FishingArea(names.Location, names.GetForSpot(playerArea ?? bobberArea!.Value, isPlayerArea: playerArea.HasValue, all), []), all.Count, SpotEntries: spot.Select(p => p.Entry).ToHashSet());
+                yield return new FishingPlace(new FishingTile(location, best.Tile, bestPlayer), best.Depth, climate, new FishingArea(names.Location, [names.GetForSpot(playerArea ?? bobberArea!.Value, isPlayerArea: playerArea.HasValue, all)]), all.Count, SpotEntries: spot.Select(p => p.Entry).ToHashSet());
         }
 
         // Add the limits in a location's entries, including the ones it borrows.
-        void AddLimits(string id, GameLocation? from, SpawnFishData? outerEntry, string[] borrowedBy)
+        void AddLimits(string id, GameLocation? from, SpawnFishData? outerEntry, Func<Vector2, Vector2> getTile, bool isSameTile, string[] inheritedIds)
         {
             bool entriesUseAreas = false;
             foreach ((SpawnFishData spawn, bool isShared) in LocationCatches.GetSpawns(id, from, isBorrowed: outerEntry != null))
@@ -262,7 +282,7 @@ internal class FishingPlaces
                 entriesUseAreas = entriesUseAreas || spawn.FishAreaId != null;
 
                 bool isPlayerSpot = LocationCatches.IsSpot(spawn.PlayerPosition, location);
-                bool isBobberSpot = LocationCatches.IsSpot(spawn.BobberPosition, location);
+                bool isBobberSpot = isSameTile && LocationCatches.IsSpot(spawn.BobberPosition, location);
                 if (isBobberSpot && !bobberSpots.Contains(spawn.BobberPosition!.Value))
                 {
                     Rectangle spot = spawn.BobberPosition.Value;
@@ -272,22 +292,25 @@ internal class FishingPlaces
                 if (isPlayerSpot || isBobberSpot)
                     spotEntries.Add((outerEntry ?? spawn, spawn, from));
 
-                foreach (string borrowedId in GetBorrowedIds(spawn))
+                foreach ((string borrowedId, int? x, int? y) in GetBorrowed(spawn))
                 {
-                    if (borrowedId != id && !borrowedBy.Contains(borrowedId))
-                        AddLimits(borrowedId, Game1.getLocationFromName(borrowedId), outerEntry ?? spawn, [.. borrowedBy, id]);
+                    if (!inheritedIds.Contains(borrowedId))
+                        AddLimits(borrowedId, Game1.getLocationFromName(borrowedId), outerEntry ?? spawn, tile => ReplaceTile(getTile(tile), x, y), isSameTile && x is null && y is null, [.. inheritedIds, borrowedId]);
                 }
             }
 
             if (from != null && entriesUseAreas)
             {
                 usesAreas = usesAreas || from == location;
-                splitters.Add(tile => from.TryGetFishAreaForTile(tile, out string? areaId, out _) ? areaId : null);
+                splitters.Add(tile => from.TryGetFishAreaForTile(getTile(tile), out string? areaId, out _) ? areaId : null);
             }
         }
 
-        // Get the locations from which an entry borrows fish.
-        static IEnumerable<string> GetBorrowedIds(SpawnFishData spawn)
+        // Replace a tile position with the fixed one in an item query, if any.
+        static Vector2 ReplaceTile(Vector2 tile, int? x, int? y) => new(x ?? tile.X, y ?? tile.Y);
+
+        // Get the locations from which an entry borrows fish, and the fixed tile position to use there if any.
+        static IEnumerable<(string Id, int? X, int? Y)> GetBorrowed(SpawnFishData spawn)
         {
             foreach (string? query in SpawnItems.GetIds(spawn))
             {
@@ -301,19 +324,19 @@ internal class FishingPlaces
                 {
                     continue; // this is reported when reading the entry
                 }
-                yield return arguments[0];
+                yield return (arguments[0], int.TryParse(arguments[1], out int x) ? x : null, int.TryParse(arguments[2], out int y) ? y : null);
             }
         }
 
         // Get a value which identifies the entries that apply on a tile.
-        string GetSignature(string id, GameLocation? from, Vector2 tile, string[] borrowedBy)
+        string GetSignature(string id, GameLocation? from, Vector2 tile, string[] inheritedIds)
         {
             string? areaId = null;
             from?.TryGetFishAreaForTile(tile, out areaId, out _);
 
             List<string> signature = [];
             int index = 0;
-            foreach ((SpawnFishData spawn, bool isShared) in LocationCatches.GetSpawns(id, from, isBorrowed: borrowedBy.Length > 0))
+            foreach ((SpawnFishData spawn, bool isShared) in LocationCatches.GetSpawns(id, from, isBorrowed: inheritedIds.Length > 0))
             {
                 index++;
                 if (
@@ -324,10 +347,10 @@ internal class FishingPlaces
                     continue;
 
                 signature.Add(index.ToString());
-                foreach (string borrowedId in GetBorrowedIds(spawn))
+                foreach ((string borrowedId, int? x, int? y) in GetBorrowed(spawn))
                 {
-                    if (borrowedId != id && !borrowedBy.Contains(borrowedId))
-                        signature.Add($"({GetSignature(borrowedId, Game1.getLocationFromName(borrowedId), tile, [.. borrowedBy, id])})");
+                    if (!inheritedIds.Contains(borrowedId))
+                        signature.Add($"({GetSignature(borrowedId, Game1.getLocationFromName(borrowedId), ReplaceTile(tile, x, y), [.. inheritedIds, borrowedId])})");
                 }
             }
             return string.Join(' ', signature);

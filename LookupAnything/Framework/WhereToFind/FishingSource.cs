@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Xna.Framework;
 using StardewValley;
-using StardewValley.Extensions;
 using StardewValley.Locations;
 
 namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
@@ -220,11 +218,12 @@ internal class FishingSource : IItemSource
                 // from the star-shaped pool
                 if (Game1.getLocationFromName("IslandSouthEast") is IslandSouthEast southEast)
                 {
-                    string locationName = new PlaceNames(southEast, useAreas: false, 1, 1).Location;
+                    bool isCaught = southEast.fishedWalnut.Value || Game1.player.team.collectedNutTracker.Contains("StardropPool"); // the game doesn't send the location to other players until they visit it
+                    string locationName = PlaceNames.GetLocationName(southEast);
                     yield return new FindLine(
                         name,
                         [new NamedPlace(I18n.Location_FishArea(locationName: locationName, areaName: I18n.Item_WhereToFind_Part_StarShapedPool()))],
-                        southEast.fishedWalnut.Value ? new FindOdds.AlreadyCaught() : new FindOdds.Chance(1, perCast),
+                        isCaught ? new FindOdds.AlreadyCaught() : new FindOdds.Chance(1, perCast),
                         FindAmount.One,
                         once
                     );
@@ -248,16 +247,16 @@ internal class FishingSource : IItemSource
                 if (places.FirstOrDefault(p => p.Location is Railroad) is { } railroad)
                 {
                     int noteId = GameLocation.NECKLACE_SECRET_NOTE_INDEX;
-                    bool isCaught = Game1.player.hasOrWillReceiveMail(GameLocation.CAROLINES_NECKLACE_MAIL);
+                    bool hasNecklace = Game1.player.hasOrWillReceiveMail(GameLocation.CAROLINES_NECKLACE_MAIL);
                     List<string> conditions = [];
-                    if (!isCaught)
+                    if (!hasNecklace)
                     {
                         conditions.Add(SpawnConditions.GetSeasonText(railroad.Climate.GetFishableSeasons()));
                         if (!Game1.player.secretNotesSeen.Contains(noteId))
                             conditions.Add(I18n.Item_WhereToFind_Condition_SecretNoteRead(number: noteId));
                     }
 
-                    yield return new FindLine(name, [new NamedPlace(railroad.Name.Location)], isCaught ? new FindOdds.AlreadyCaught() : new FindOdds.Chance(1, perCast), FindAmount.One, [.. conditions, once]);
+                    yield return new FindLine(name, [new NamedPlace(railroad.Name.Location)], hasNecklace ? new FindOdds.AlreadyCaught() : new FindOdds.Chance(1, perCast), FindAmount.One, [.. conditions, once]);
                 }
                 break;
 

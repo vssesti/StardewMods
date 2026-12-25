@@ -44,15 +44,40 @@ internal record LocationClimate(GameLocation Location, string ContextId, Season?
     /// <returns>Returns the possible values for whether it's raining.</returns>
     public bool[] GetWeathers(PassiveFestival? festival)
     {
-        // A passive festival which replaces a location in the valley is always sunny. See Game1.getWeatherModificationsForDate.
-        if (festival != null && this.ContextId == LocationContexts.DefaultId && festival.GetReplacedLocations().Any(p => Game1.getLocationFromName(p.Key)?.InValleyContext() == true))
+        // A passive festival which replaces a location is always sunny in that region. See Game1.getWeatherModificationsForDate and LocationWeather.UpdateDailyWeather.
+        if (festival?.GetReplacedLocations().Any(p => Game1.getLocationFromName(p.Key)?.GetLocationContextId() == this.ContextId) == true)
             return [false];
 
-        bool canRain = LocationClimate.CanHaveWeather(this.ContextId, rain: true, []);
-        bool canBeDry = LocationClimate.CanHaveWeather(this.ContextId, rain: false, []);
-        return canRain == canBeDry
-            ? [false, true]
-            : [canRain];
+        // find the region which decides the weather
+        string contextId = this.ContextId;
+        Game1.locationContextData.TryGetValue(contextId, out LocationContextData? context);
+        HashSet<string> checkedIds = [];
+        while (context?.CopyWeatherFromLocation != null && checkedIds.Add(contextId))
+        {
+            contextId = context.CopyWeatherFromLocation;
+            Game1.locationContextData.TryGetValue(contextId, out context);
+        }
+
+        // The game uses the first matching weather, else it's sunny.
+        bool canRain = Game1.locationContextData.Any(p => p.Value.AllowRainTotem && (p.Value.RainTotemAffectsContext ?? p.Key) == contextId);
+        bool canBeDry = false;
+        bool hasLastWeather = false;
+        foreach (var condition in context?.WeatherConditions ?? [])
+        {
+            if (SpawnConditions.RainWeathers.Any(condition.Weather.EqualsIgnoreCase))
+                canRain = true;
+            else
+                canBeDry = true;
+
+            hasLastWeather = GameStateQuery.IsImmutablyTrue(condition.Condition);
+            if (hasLastWeather)
+                break;
+        }
+        canBeDry = canBeDry || !hasLastWeather;
+
+        return canRain
+            ? canBeDry ? [false, true] : [true]
+            : [false];
     }
 
     /// <summary>Get the seasons in which the location's water can be fished.</summary>
@@ -62,26 +87,5 @@ internal record LocationClimate(GameLocation Location, string ContextId, Season?
         return this.Location is Railroad
             ? [Season.Spring, Season.Summer, Season.Fall]
             : SpawnConditions.AllSeasons;
-    }
-
-
-    /*********
-    ** Private methods
-    *********/
-    /// <summary>Get whether a region can have a type of weather.</summary>
-    /// <param name="contextId">The region's ID.</param>
-    /// <param name="rain">Whether to check for rain, instead of any weather without rain.</param>
-    /// <param name="checkedIds">The regions which were already checked.</param>
-    private static bool CanHaveWeather(string contextId, bool rain, HashSet<string> checkedIds)
-    {
-        if (!checkedIds.Add(contextId) || !Game1.locationContextData.TryGetValue(contextId, out LocationContextData? context))
-            return false;
-
-        if (context.CopyWeatherFromLocation != null)
-            return LocationClimate.CanHaveWeather(context.CopyWeatherFromLocation, rain, checkedIds);
-
-        return
-            context.WeatherConditions?.Any(p => SpawnConditions.RainWeathers.Any(p.Weather.EqualsIgnoreCase) == rain) == true
-            || (rain && Game1.locationContextData.Any(p => p.Value.AllowRainTotem && (p.Value.RainTotemAffectsContext ?? p.Key) == contextId));
     }
 }

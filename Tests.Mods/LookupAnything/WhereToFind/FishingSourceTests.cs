@@ -4,6 +4,7 @@ using FluentAssertions;
 using NUnit.Framework;
 using Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 using StardewValley;
+using StardewValley.GameData;
 using StardewValley.GameData.Locations;
 using StardewValley.Locations;
 
@@ -323,6 +324,12 @@ internal class FishingSourceTests
         southEast.isTileFishable(19, 21).Should().BeTrue();
         southEast.getFish(0, null, 1, Game1.player, 0, new(19, 21)).QualifiedItemId.Should().Be("(O)73");
         RowData.Show("(O)73").Should().Equal("Fishing, Ginger Island Southeast (star-shaped pool): already caught, once");
+        GameWorld.FindIslandWalnuts(1);
+        RowData.Show("(O)73").Should().Equal(
+            ["Fishing, anywhere on Ginger Island: 15% per cast, until 5 are found this way", "Fishing, Ginger Island Southeast (star-shaped pool): already caught, once"],
+            because: "lines with odds come first"
+        );
+        GameWorld.FindIslandWalnuts(5);
 
         // other catches count the walnut (the game gave 13.2% and 11.5% over 150,000 casts each)
         RowData.Show("(O)130").Should().Contain("Fishing, Ginger Island South or Ginger Island Southeast: 13% per cast, 6:00 am to 7:00 pm");
@@ -337,9 +344,132 @@ internal class FishingSourceTests
         RowData.Show("(O)TroutDerbyTag").Should().Equal("Fishing: 33% per Rainbow Trout, during the Trout Derby (Summer 20 to 21)");
     }
 
+    /// <summary>Test that a player in multiplayer sees what others already did in locations which the game hasn't sent to them.</summary>
+    [Test]
+    public void Show_UnsyncedLocations()
+    {
+        Game1.player.team.collectedNutTracker.Add("StardropPool");
+        RowData.Show("(O)73").Should().Equal("Fishing, Ginger Island Southeast (star-shaped pool): already caught, once");
+
+        Game1.player.mailReceived.Add("Island_UpgradeBridge");
+        RowData.Show("(O)821").Should().Equal("Fishing, Ginger Island North: 10% per cast");
+    }
+
     /****
     ** Other mods
     ****/
+    /// <summary>Test that Magic Bait hides the conditions which it ignores.</summary>
+    [Test]
+    public void OtherMods_MagicBait()
+    {
+        GameWorld.AddFish("Sewer", "(O)128", 0.5f, p => p.Condition = "DAY_OF_WEEK Friday");
+        GameWorld.AddFish("Sewer", "(O)129", 0.5f, p => { p.Condition = "DAY_OF_WEEK Friday"; p.RequireMagicBait = true; p.Precedence = -6000; });
+        this.GetLinesFor("Sewer", "(O)128").Should().ContainSingle().Which.Should().StartWith("Fishing, Sewer: 50% per cast, ").And.Contain("DAY_OF_WEEK Friday");
+        this.GetLinesFor("Sewer", "(O)129").Should().Equal("Fishing, Sewer: 50% per cast, with Magic Bait");
+
+        GameWorld.HoldRod("magic bait");
+        this.GetLinesFor("Sewer", "(O)128").Should().Equal("Fishing, Sewer: 25% per cast");
+        this.GetLinesFor("Sewer", "(O)129").Should().Equal("Fishing, Sewer: 50% per cast");
+    }
+
+    /// <summary>Test that conditions for a change to the odds use the place and moment of the catch.</summary>
+    [Test]
+    public void OtherMods_ChanceModifiers()
+    {
+        QuantityModifier Triple(string condition) => new() { Id = "triple", Condition = condition, Modification = QuantityModifier.ModificationType.Multiply, Amount = 3 };
+        GameWorld.AddFish("Sewer", "(O)128", 0.1f, p => { p.Condition = "WEATHER Here Rain Storm GreenRain"; p.ChanceModifiers = [Triple("WEATHER Target Rain Storm GreenRain")]; });
+        GameWorld.AddFish("Sewer", "(O)129", 0.1f, p => { p.ChanceModifiers = [Triple("LOCATION_SEASON Here winter")]; p.Precedence = -6000; });
+        GameWorld.AddFish("Sewer", "(O)130", 0.1f, p => { p.ChanceModifiers = [new() { Id = "random", RandomAmount = [1, 2, 3], Modification = QuantityModifier.ModificationType.Multiply }]; p.Precedence = -4000; });
+
+        this.GetLinesFor("Sewer", "(O)128").Should().Equal("Fishing, Sewer: up to 27% per cast, in rain");
+        this.GetLinesFor("Sewer", "(O)129").Should().Equal("Fishing, Sewer: 10% per cast");
+        this.GetLinesFor("Sewer", "(O)130").Should().Equal("Fishing, Sewer: unknown odds per cast");
+
+        GameWorld.SetDate(Season.Winter, 10, 1200);
+        GameWorld.SetLocation("IslandSouth"); // which is always in summer
+        this.GetLinesFor("Sewer", "(O)129").Should().Equal("Fishing, Sewer: 30% per cast");
+    }
+
+    /// <summary>Test that shared entries are only listed where they apply.</summary>
+    [Test]
+    public void OtherMods_SharedEntries()
+    {
+        GameWorld.SetLocation("Town");
+        GameWorld.AddFish("Default", "(O)128", 0.1f, p => { p.Condition = "ANY \"LOCATION_NAME Here Sewer\" \"LOCATION_NAME Here Mountain\""; p.CanBeInherited = false; p.Precedence = -6000; });
+        GameWorld.AddFish("Default", "(O)129", 0.1f, p => { p.Condition = "PLAYER_LOCATION_NAME Current Town"; p.CanBeInherited = false; });
+        GameWorld.AddFish("Default", "LOCATION_FISH BugLand 5 5 5", 0.1f, p => p.CanBeInherited = false); // the Mutant Bug Lair can borrow from itself once
+
+        this.GetLinesFor("Sewer", "(O)128").Should().Equal("Fishing, Mountains or Sewer: 10% per cast");
+        this.GetLinesFor("Town", "(O)129").Should().ContainSingle().Which.Should().StartWith("Fishing, Pelican Town: ");
+        RowData.Show("(O)796").Should().ContainSingle(line => line.StartsWith("Fishing, anywhere outside the mines: up to "));
+    }
+
+    /// <summary>Test that the time when a passive festival opens is used.</summary>
+    [Test]
+    public void OtherMods_FestivalOpenTime()
+    {
+        GameWorld.AddFish("BeachNightMarket", "(O)143", 0.5f, p => p.Condition = "IS_PASSIVE_FESTIVAL_OPEN NightMarket");
+        RowData.Show("(O)143").Should().Contain("Fishing, Pelican Beach: 50% per cast, during the Night Market (Winter 15 to 17), 5:00 pm to 2:00 am");
+    }
+
+    /// <summary>Test that fish which are borrowed from a region with other weather say so.</summary>
+    [Test]
+    public void OtherMods_OtherRegion()
+    {
+        GameWorld.AddFish("Desert", "LOCATION_FISH Beach BOBBER_X BOBBER_Y WATER_DEPTH", 1);
+
+        this.GetLinesFor("Desert", "(O)150").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith(", while it rains in Pelican Beach, 6:00 am to 7:00 pm")); // Red Snapper
+        GameWorld.SetWeather("Default", true);
+        this.GetLinesFor("Desert", "(O)150").Where(line => !line.Contains("Festival")).Should().NotBeEmpty().And.NotContain(line => line.Contains("up to"), because: "it bites now");
+    }
+
+    /// <summary>Test borrowed fish with a fixed tile and depth.</summary>
+    [Test]
+    public void OtherMods_FixedTile()
+    {
+        GameWorld.AddFish("Woods", "LOCATION_FISH Caldera 0 0 1", 1, p => p.MinDistanceFromShore = 3);
+        this.GetLinesFor("Woods", "(O)162").Should().Equal("Fishing, Secret Woods: 10% per cast"); // Lava Eel, which has 10% in water with depth 1
+
+        GameWorld.AddFish("Mountain", "LOCATION_FISH Forest 60 60 5", 0.5f);
+        this.GetLinesFor("Mountains", "(O)702").Should().ContainSingle().Which.Should().StartWith("Fishing, Mountains: ");
+    }
+
+    /// <summary>Test an entry which lists an item and a query whose odds aren't known.</summary>
+    [Test]
+    public void OtherMods_UnknownShare()
+    {
+        GameWorld.AddFish("Sewer", null, 1, p => p.RandomItemId = ["(O)128", "LOST_BOOK_OR_ITEM (O)770"]);
+
+        this.GetLinesFor("Sewer", "(O)128").Should().Equal("Fishing, Sewer: 50% per cast");
+        this.GetLinesFor("Sewer", "(O)102").Should().Equal("Fishing, Sewer: unknown odds per cast");
+        this.GetLinesFor("Sewer", "(O)142").Should().BeEmpty(because: "the game always catches something else first");
+    }
+
+    /// <summary>Test that areas where the same entries apply are all named, unless they're all of the location's water.</summary>
+    [Test]
+    public void OtherMods_SeveralAreas()
+    {
+        LocationData mountain = Game1.locationData["Mountain"];
+        mountain.FishAreas = new()
+        {
+            ["A"] = new FishAreaData { DisplayName = "lake", Position = new(0, 0, 60, 41) },
+            ["B"] = new FishAreaData { DisplayName = "river", Position = new(60, 0, 10, 41) },
+            ["C"] = new FishAreaData { DisplayName = "bay" }
+        };
+        GameWorld.AddFish("Mountain", "(O)128", 0.5f, p => p.FishAreaId = "C");
+        this.GetLinesFor("Mountains", "(O)128").Should().Equal("Fishing, Mountains (bay): 50% per cast");
+        this.GetLinesFor("Mountains", "(O)698").Should().Contain(line => line.StartsWith("Fishing, Mountains (lake) or Mountains (river): ")).And.Contain(line => line.StartsWith("Fishing, Mountains (bay): "));
+
+        // two areas without a name in the same direction
+        mountain.FishAreas = new()
+        {
+            ["A"] = new FishAreaData { Position = new(60, 15, 6, 12) },
+            ["B"] = new FishAreaData()
+        };
+        mountain.Fish.Last().FishAreaId = "A";
+        this.GetLinesFor("Mountains", "(O)128").Should().Equal("Fishing, Mountains (center): 50% per cast");
+    }
+
     /// <summary>Test that locations, areas, spots, and festivals added by other mods are listed.</summary>
     [Test]
     public void OtherMods()
@@ -430,6 +560,12 @@ internal class FishingSourceTests
     /*********
     ** Private methods
     *********/
+    /// <summary>Get the lines about a location for an item.</summary>
+    private IEnumerable<string> GetLinesFor(string locationName, string itemId)
+    {
+        return RowData.Show(itemId).Where(line => line.StartsWith("Fishing, ") && line.Contains(locationName) && !line.Contains("mine floor"));
+    }
+
     /// <summary>Get the lines about the made-up lake or island for an item.</summary>
     private IEnumerable<string> GetModLines(string itemId)
     {

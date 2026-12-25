@@ -47,9 +47,10 @@ internal static class CatchOdds
 
         // calculate
         State state = new(ids.Count, target);
+        Group[] groupChances = Array.ConvertAll(groups, group => CatchOdds.GetGroup(group, target));
         for (int i = 0; i < tries; i++)
         {
-            foreach (Entry[] group in groups)
+            foreach (Group group in groupChances)
                 CatchOdds.TryGroup(group, state);
         }
 
@@ -80,41 +81,58 @@ internal static class CatchOdds
     /*********
     ** Private methods
     *********/
-    /// <summary>Try a group of entries in a random order.</summary>
-    /// <param name="group">The entries to try.</param>
-    /// <param name="state">The chances to update.</param>
+    /// <summary>Get the chances for a group of entries which are tried in a random order.</summary>
+    /// <param name="entries">The entries in the group.</param>
+    /// <param name="target">The index of the item which the bait targets, or -1 if there's none.</param>
     /// <remarks>
     ///   A random order is the same as giving each entry a random time between 0 and 1. For an entry at time x, each other
     ///   entry comes earlier with chance x, so the other entries are independent of each other. Averaging over x gives the
     ///   exact odds. The number of skipped catches is tracked with a polynomial, where the factor for zⁿ is the chance of n skips.
     /// </remarks>
-    private static void TryGroup(Entry[] group, State state)
+    private static Group GetGroup(Entry[] entries, int target)
     {
-        double[] reached = state.Reached;
-
         // get the chance that each entry catches something else than the target, or nothing
-        double[] other = new double[group.Length];
-        double[] nothing = new double[group.Length];
-        double[] minusCaught = new double[group.Length];
-        for (int i = 0; i < group.Length; i++)
+        int count = entries.Length;
+        double[] other = new double[count];
+        double[] nothing = new double[count];
+        double[] minusCaught = new double[count];
+        double[] skips = [1, 0, 0];
+        for (int i = 0; i < count; i++)
         {
             double caught = 0;
-            for (int j = 0; j < group[i].Items.Length; j++)
+            for (int j = 0; j < entries[i].Items.Length; j++)
             {
-                caught += group[i].Chances[j];
-                if (group[i].Items[j] != state.Target)
-                    other[i] += group[i].Chances[j];
+                caught += entries[i].Chances[j];
+                if (entries[i].Items[j] != target)
+                    other[i] += entries[i].Chances[j];
             }
             nothing[i] = Math.Max(0, 1 - caught);
             minusCaught[i] = nothing[i] - 1;
+            CatchOdds.AddEntry(skips, nothing[i], target >= 0 ? other[i] : 0);
         }
-        double[] none = new double[group.Length];
-        double[] one = new double[group.Length];
+
+        // get the chances for the other entries
+        double[] none = new double[count];
+        double[] one = new double[count];
         Array.Fill(one, 1);
+        return new Group(
+            entries,
+            Skips: skips,
+            SkipsBefore: CatchOdds.GetAverageSkips(one, minusCaught, none, other),
+            SkipsAfter: target >= 0 ? CatchOdds.GetAverageSkips(nothing, none, other, Array.ConvertAll(other, p => -p)) : []
+        );
+    }
+
+    /// <summary>Try a group of entries.</summary>
+    /// <param name="group">The entries to try.</param>
+    /// <param name="state">The chances to update.</param>
+    private static void TryGroup(Group group, State state)
+    {
+        const int size = CatchOdds.MaxSkips + 1;
+        double[] reached = state.Reached;
 
         // get the chance to catch something
-        double[,] skippedBefore = CatchOdds.GetAverageSkips(one, minusCaught, none, other);
-        for (int i = 0; i < group.Length; i++)
+        for (int i = 0; i < group.Entries.Length; i++)
         {
             double catchTarget = 0;
             double catchOther = 0;
@@ -122,52 +140,50 @@ internal static class CatchOdds
             {
                 int left = CatchOdds.MaxSkips - skipped;
                 for (int skips = 0; skips <= left; skips++)
-                    catchTarget += reached[skipped] * skippedBefore[i, skips];
-                catchOther += reached[skipped] * skippedBefore[i, left];
+                    catchTarget += reached[skipped] * group.SkipsBefore[i * size + skips];
+                catchOther += reached[skipped] * group.SkipsBefore[i * size + left];
             }
-            for (int j = 0; j < group[i].Items.Length; j++)
-                state.Odds[group[i].Items[j]] += group[i].Chances[j] * (group[i].Items[j] == state.Target ? catchTarget : catchOther);
-        }
 
-        // get the chance to continue
-        double[] skipsInGroup = [1, 0, 0];
-        for (int i = 0; i < group.Length; i++)
-            CatchOdds.AddEntry(skipsInGroup, nothing[i], state.Target >= 0 ? other[i] : 0);
-        double[] nextReached = new double[reached.Length];
-        for (int skipped = 0; skipped <= CatchOdds.MaxSkips; skipped++)
-        {
-            for (int skips = 0; skipped + skips <= CatchOdds.MaxSkips; skips++)
-                nextReached[skipped + skips] += reached[skipped] * skipsInGroup[skips];
+            (int[] items, double[] chances) = group.Entries[i];
+            for (int j = 0; j < items.Length; j++)
+                state.Odds[items[j]] += chances[j] * (items[j] == state.Target ? catchTarget : catchOther);
         }
 
         // get the chance that each catch is the first of the skipped ones
         if (state.Target >= 0)
         {
-            double[,] nextFirstSkipped = new double[CatchOdds.MaxSkips + 1, state.Odds.Length];
+            double[,] nextFirstSkipped = new double[size, state.Odds.Length];
             for (int skipped = 0; skipped <= CatchOdds.MaxSkips; skipped++)
             {
                 for (int skips = 0; skipped + skips <= CatchOdds.MaxSkips; skips++)
                 {
                     for (int item = 0; item < state.Odds.Length; item++)
-                        nextFirstSkipped[skipped + skips, item] += state.FirstSkipped[skipped, item] * skipsInGroup[skips];
+                        nextFirstSkipped[skipped + skips, item] += state.FirstSkipped[skipped, item] * group.Skips[skips];
                 }
             }
 
-            double[,] skippedAfter = CatchOdds.GetAverageSkips(nothing, none, other, Array.ConvertAll(other, p => -p));
-            for (int i = 0; i < group.Length; i++)
+            for (int i = 0; i < group.Entries.Length; i++)
             {
-                for (int j = 0; j < group[i].Items.Length; j++)
+                (int[] items, double[] chances) = group.Entries[i];
+                for (int j = 0; j < items.Length; j++)
                 {
-                    if (group[i].Items[j] == state.Target)
+                    if (items[j] == state.Target)
                         continue;
                     for (int skips = 1; skips <= CatchOdds.MaxSkips; skips++)
-                        nextFirstSkipped[skips, group[i].Items[j]] += reached[0] * group[i].Chances[j] * skippedAfter[i, skips - 1];
+                        nextFirstSkipped[skips, items[j]] += reached[0] * chances[j] * group.SkipsAfter[i * size + skips - 1];
                 }
             }
 
             state.FirstSkipped = nextFirstSkipped;
         }
 
+        // get the chance to continue
+        double[] nextReached = new double[size];
+        for (int skipped = 0; skipped <= CatchOdds.MaxSkips; skipped++)
+        {
+            for (int skips = 0; skipped + skips <= CatchOdds.MaxSkips; skips++)
+                nextReached[skipped + skips] += reached[skipped] * group.Skips[skips];
+        }
         state.Reached = nextReached;
     }
 
@@ -176,31 +192,45 @@ internal static class CatchOdds
     /// <param name="nothingChange">How much that chance changes until time 1.</param>
     /// <param name="skip">The chance that each entry's catch is skipped at time 0.</param>
     /// <param name="skipChange">How much that chance changes until time 1.</param>
-    private static double[,] GetAverageSkips(double[] nothing, double[] nothingChange, double[] skip, double[] skipChange)
+    /// <returns>Returns the chances for no skips, one skip, and two skips for each entry.</returns>
+    private static double[] GetAverageSkips(double[] nothing, double[] nothingChange, double[] skip, double[] skipChange)
     {
         int count = nothing.Length;
-        double[,] average = new double[count, CatchOdds.MaxSkips + 1];
-        double[,] before = new double[count, CatchOdds.MaxSkips + 1]; // the chances among the entries which are listed before each one
+        double[] average = new double[count * 3];
+        double[] before = new double[count * 3]; // the chances among the entries which are listed before each one
 
-        double[] chances = new double[CatchOdds.MaxSkips + 1];
         foreach ((double time, double weight) in CatchOdds.GetSteps(count))
         {
             // multiply the entries from first to last
-            (chances[0], chances[1], chances[2]) = (1, 0, 0);
-            for (int i = 0; i < count; i++)
+            (double a, double b, double c) = (1, 0, 0);
+            for (int i = 0, index = 0; i < count; i++, index += 3)
             {
-                (before[i, 0], before[i, 1], before[i, 2]) = (chances[0], chances[1], chances[2]);
-                CatchOdds.AddEntry(chances, nothing[i] + nothingChange[i] * time, skip[i] + skipChange[i] * time);
+                before[index] = a;
+                before[index + 1] = b;
+                before[index + 2] = c;
+
+                double nothingNow = nothing[i] + nothingChange[i] * time;
+                double skipNow = skip[i] + skipChange[i] * time;
+                c = c * nothingNow + b * skipNow;
+                b = b * nothingNow + a * skipNow;
+                a *= nothingNow;
             }
 
             // then from last to first, and combine both sides of each entry
-            (chances[0], chances[1], chances[2]) = (1, 0, 0);
-            for (int i = count - 1; i >= 0; i--)
+            (a, b, c) = (1, 0, 0);
+            for (int i = count - 1, index = i * 3; i >= 0; i--, index -= 3)
             {
-                average[i, 0] += weight * before[i, 0] * chances[0];
-                average[i, 1] += weight * (before[i, 0] * chances[1] + before[i, 1] * chances[0]);
-                average[i, 2] += weight * (before[i, 0] * chances[2] + before[i, 1] * chances[1] + before[i, 2] * chances[0]);
-                CatchOdds.AddEntry(chances, nothing[i] + nothingChange[i] * time, skip[i] + skipChange[i] * time);
+                double before0 = before[index];
+                double before1 = before[index + 1];
+                average[index] += weight * before0 * a;
+                average[index + 1] += weight * (before0 * b + before1 * a);
+                average[index + 2] += weight * (before0 * c + before1 * b + before[index + 2] * a);
+
+                double nothingNow = nothing[i] + nothingChange[i] * time;
+                double skipNow = skip[i] + skipChange[i] * time;
+                c = c * nothingNow + b * skipNow;
+                b = b * nothingNow + a * skipNow;
+                a *= nothingNow;
             }
         }
 
@@ -257,6 +287,13 @@ internal static class CatchOdds
     /// <param name="Items">The index of each item it can catch.</param>
     /// <param name="Chances">The chance to catch each item if the game tries the entry.</param>
     private record Entry(int[] Items, double[] Chances);
+
+    /// <summary>A group of entries which are tried in a random order.</summary>
+    /// <param name="Entries">The entries in the group.</param>
+    /// <param name="Skips">The chance that nothing is caught, for each number of skipped catches.</param>
+    /// <param name="SkipsBefore">For each entry, the chance to reach it for each number of skipped catches.</param>
+    /// <param name="SkipsAfter">For each entry, the chance that nothing is caught after it for each number of skipped catches, if none was skipped before it.</param>
+    private record Group(Entry[] Entries, double[] Skips, double[] SkipsBefore, double[] SkipsAfter);
 
     /// <summary>The chances up to a point in the list of entries.</summary>
     private class State

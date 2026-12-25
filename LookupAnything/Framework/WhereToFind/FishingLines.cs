@@ -109,12 +109,13 @@ internal static class FishingLines
             .ToArray();
 
         bool isTried = false;
-        foreach (Dictionary<string, bool>? assume in FishingLines.GetAssumptions(ways))
+        FishingSetup[] setups = FishingLines.GetSetups(ways, current).ToArray();
+        foreach (Dictionary<string, bool>? assume in FishingLines.GetAssumptions(ways, setups))
         {
-            CatchWay[] usedWays = ways.Where(way => way.Conditions.All(p => p.IsMetIf(assume))).ToArray();
-            foreach (FishingSetup setup in FishingLines.GetSetups(usedWays, current))
+            foreach (FishingSetup setup in setups)
             {
-                if (ways.Length > 0 && !usedWays.Any(way => way.AllowsSetup(setup)))
+                CatchWay[] usedWays = ways.Where(way => way.AllowsSetup(setup) && way.GetConditions(setup).All(p => p.IsMetIf(assume))).ToArray();
+                if (ways.Length > 0 && usedWays.Length == 0)
                     continue;
 
                 double? now = moments.Now != null ? getChance(setup, moments.Now, assume) : null;
@@ -149,7 +150,7 @@ internal static class FishingLines
                         Conditions: [
                             .. (festival ?? place.Festival) is { } during ? [during.GetText()] : Array.Empty<string>(),
                             .. moments.GetText(odds.SelectMany(p => p.Moments).ToArray()),
-                            .. FishingLines.GetConditionText(usedWays),
+                            .. FishingLines.GetConditionText(usedWays, setup),
                             .. setup.Needs
                         ]
                     ),
@@ -166,14 +167,15 @@ internal static class FishingLines
 
     /// <summary>Get the conditions to assume, starting with none and then those needed for each way to catch an item.</summary>
     /// <param name="ways">The ways to catch the item.</param>
-    private static IEnumerable<Dictionary<string, bool>?> GetAssumptions(CatchWay[] ways)
+    /// <param name="setups">The setups to try.</param>
+    private static IEnumerable<Dictionary<string, bool>?> GetAssumptions(CatchWay[] ways, FishingSetup[] setups)
     {
         yield return null;
 
         HashSet<string> found = [];
-        foreach (CatchWay way in ways)
+        foreach (SourceCondition[] conditions in ways.SelectMany(way => setups.Where(way.AllowsSetup).Select(way.GetConditions).Distinct()))
         {
-            SourceCondition[] unmet = way.Conditions.Where(p => !p.IsMet && p.Query != null).ToArray();
+            SourceCondition[] unmet = conditions.Where(p => !p.IsMet && p.Query != null).ToArray();
             if (unmet.Length > 0 && found.Add(string.Join('\n', unmet.Select(p => $"{p.IsNegated} {p.Query}"))))
                 yield return unmet.DistinctBy(p => p.Query).ToDictionary(p => p.Query!, p => !p.IsNegated);
         }
@@ -191,7 +193,7 @@ internal static class FishingLines
             yield return setup;
 
         // changes needed for this item
-        foreach (CatchWay way in ways)
+        foreach (CatchWay way in ways.OrderBy(p => p.RequireMagicBait).ThenBy(p => p.MinFishingLevel))
         {
             int depth = Math.Min(current.Depth, way.MaxDepth);
             int level = way.MinFishingLevel;
@@ -209,11 +211,12 @@ internal static class FishingLines
 
     /// <summary>Get the display text for the conditions which apply to every way to catch an item, if they aren't met now or should always be mentioned.</summary>
     /// <param name="ways">The ways to catch the item which are used for the odds.</param>
-    private static IEnumerable<string> GetConditionText(CatchWay[] ways)
+    /// <param name="setup">The fishing setup.</param>
+    private static IEnumerable<string> GetConditionText(CatchWay[] ways, FishingSetup setup)
     {
         return ways
-            .SelectMany(p => p.Conditions)
-            .Where(condition => (condition.ShowAlways || !condition.IsMet) && ways.All(way => way.Conditions.Any(p => p.Text == condition.Text)))
+            .SelectMany(p => p.GetConditions(setup))
+            .Where(condition => (condition.ShowAlways || !condition.IsMet) && ways.All(way => way.GetConditions(setup).Any(p => p.Text == condition.Text)))
             .OrderBy(p => p.IsOnce)
             .Select(p => p.Text)
             .Distinct();

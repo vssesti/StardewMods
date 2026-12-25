@@ -64,6 +64,7 @@ internal record FishingPlace(FishingTile Tile, int Depth, LocationClimate Climat
         else
             seasons = this.Climate.GetFishableSeasons();
         bool[] weathers = this.Climate.GetWeathers(festival);
+        LocationClimate? otherRegion = catches.Select(p => p.GetOtherRegion()).FirstOrDefault(p => p != null);
         int[] times = catches
             .SelectMany(p => p.GetTimes())
             .Append(this.OpenTime)
@@ -78,12 +79,13 @@ internal record FishingPlace(FishingTile Tile, int Depth, LocationClimate Climat
         FishingMoment[] possible = (
             from season in seasons
             from isRaining in weathers
+            from isRainingElsewhere in otherRegion?.GetWeathers(festival) ?? [false]
             from time in times
             where time >= this.OpenTime
-            select new FishingMoment(season, isRaining, time, festivals)
+            select new FishingMoment(season, isRaining, time, festivals, isRainingElsewhere)
         ).ToArray();
 
-        return new FishingMoments(possible, this.GetNow(festival), Seasons: seasons.Length > 1 ? SpawnConditions.AllSeasons : seasons, times);
+        return new FishingMoments(possible, this.GetNow(festival, otherRegion), Seasons: seasons.Length > 1 ? SpawnConditions.AllSeasons : seasons, times, otherRegion);
     }
 
 
@@ -92,7 +94,8 @@ internal record FishingPlace(FishingTile Tile, int Depth, LocationClimate Climat
     *********/
     /// <summary>Get the current moment, or <c>null</c> if the player can't fish here now.</summary>
     /// <param name="festival">The passive festival for which to get the moments, or <c>null</c> for any other day.</param>
-    private FishingMoment? GetNow(PassiveFestival? festival)
+    /// <param name="otherRegion">The region with its own weather from which fish are borrowed, if any.</param>
+    private FishingMoment? GetNow(PassiveFestival? festival, LocationClimate? otherRegion)
     {
         if (
             festival?.IsToday() == false
@@ -102,7 +105,7 @@ internal record FishingPlace(FishingTile Tile, int Depth, LocationClimate Climat
         )
             return null;
 
-        return new FishingMoment(Game1.season, this.Location.IsRainingHere(), Game1.timeOfDay, Game1.netWorldState.Value.ActivePassiveFestivals.ToArray(), IsNow: true);
+        return new FishingMoment(Game1.season, this.Location.IsRainingHere(), Game1.timeOfDay, Game1.netWorldState.Value.ActivePassiveFestivals.ToArray(), IsRainingElsewhere: otherRegion?.Location.IsRainingHere() == true);
     }
 }
 
@@ -111,7 +114,8 @@ internal record FishingPlace(FishingTile Tile, int Depth, LocationClimate Climat
 /// <param name="Now">The current moment, or <c>null</c> if the player can't fish there now.</param>
 /// <param name="Seasons">The seasons to compare with. If an item is only available in some of them, they should be mentioned.</param>
 /// <param name="Times">The times when anything can change. If an item is only available at some of them, they should be mentioned.</param>
-internal record FishingMoments(FishingMoment[] Possible, FishingMoment? Now, Season[] Seasons, int[] Times)
+/// <param name="OtherRegion">The region with its own weather from which fish are borrowed, if any.</param>
+internal record FishingMoments(FishingMoment[] Possible, FishingMoment? Now, Season[] Seasons, int[] Times, LocationClimate? OtherRegion)
 {
     /// <summary>Get the display text for the seasons, weather, and times when an item can be caught, except those which don't matter.</summary>
     /// <param name="available">When the item can be caught.</param>
@@ -129,6 +133,10 @@ internal record FishingMoments(FishingMoment[] Possible, FishingMoment? Now, Sea
         bool[] weathers = available.Select(p => p.IsRaining).Distinct().ToArray();
         if (weathers.Length < this.Possible.Select(p => p.IsRaining).Distinct().Count())
             yield return SpawnConditions.GetWeatherText(rain: weathers[0]);
+
+        bool[] weathersElsewhere = available.Select(p => p.IsRainingElsewhere).Distinct().ToArray();
+        if (weathersElsewhere.Length < this.Possible.Select(p => p.IsRainingElsewhere).Distinct().Count())
+            yield return SpawnConditions.GetWeatherText(rain: weathersElsewhere[0], locationName: PlaceNames.GetLocationName(this.OtherRegion!.Location));
 
         // times
         HashSet<int> availableTimes = available.Select(p => p.Time).ToHashSet();

@@ -496,6 +496,8 @@
     "item.where-to-find.condition.seasons": "in {{seasons}}", // e.g. "in Spring, Summer or Fall"
     "item.where-to-find.condition.rain": "in rain",
     "item.where-to-find.condition.no-rain": "without rain",
+    "item.where-to-find.condition.rain-elsewhere": "while it rains in {{place}}", // for fish which another mod borrows from a region with its own weather
+    "item.where-to-find.condition.no-rain-elsewhere": "while it doesn't rain in {{place}}",
     "item.where-to-find.condition.weather": "in {{weathers}} weather", // e.g. "in Storm weather"
     "item.where-to-find.condition.special-order": "during the special order {{name}}",
     "item.where-to-find.condition.not-special-order": "not during the special order {{name}}",

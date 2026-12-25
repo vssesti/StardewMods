@@ -15,8 +15,8 @@ namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 /// <param name="IsRaining">Whether it's raining where the player is fishing.</param>
 /// <param name="Time">The time of day.</param>
 /// <param name="Festivals">The IDs of the passive festivals on this day.</param>
-/// <param name="IsNow">Whether this is the current moment, so the weather elsewhere is known too.</param>
-internal record FishingMoment(Season Season, bool IsRaining, int Time, string[] Festivals, bool IsNow = false);
+/// <param name="IsRainingElsewhere">Whether it's raining in the other region from which fish are borrowed, if any.</param>
+internal record FishingMoment(Season Season, bool IsRaining, int Time, string[] Festivals, bool IsRainingElsewhere = false);
 
 /// <summary>The tiles which decide what the player can catch.</summary>
 /// <param name="Location">The location where the player is fishing.</param>
@@ -35,10 +35,20 @@ internal record FishingTile(GameLocation Location, Vector2? Bobber, Point? Playe
 /// <param name="MaxDepth">The maximum distance from land.</param>
 /// <param name="Festivals">The IDs of the passive festivals which this needs.</param>
 /// <param name="Conditions">Any other conditions, except the season, weather, and time.</param>
-internal record CatchWay(SpawnFishData Spawn, bool IsShared, bool IsKnown, bool IsBossFish, bool IsSpent, bool RequireMagicBait, int MinFishingLevel, int MaxDepth, string[] Festivals, SourceCondition[] Conditions)
+/// <param name="MagicBaitConditions">The same as <paramref name="Conditions"/> for Magic Bait, which ignores some of them.</param>
+internal record CatchWay(SpawnFishData Spawn, bool IsShared, bool IsKnown, bool IsBossFish, bool IsSpent, bool RequireMagicBait, int MinFishingLevel, int MaxDepth, string[] Festivals, SourceCondition[] Conditions, SourceCondition[] MagicBaitConditions)
 {
     /// <summary>Whether this is available now or can still become available.</summary>
-    public bool IsPossible => !this.IsSpent && this.Conditions.All(p => p.IsMet || p.IsPossible);
+    public bool IsPossible => !this.IsSpent && this.MagicBaitConditions.All(p => p.IsMet || p.IsPossible);
+
+    /// <summary>Get the conditions which apply to a fishing setup.</summary>
+    /// <param name="setup">The fishing setup.</param>
+    public SourceCondition[] GetConditions(FishingSetup setup)
+    {
+        return setup.HasMagicBait
+            ? this.MagicBaitConditions
+            : this.Conditions;
+    }
 
     /// <summary>Get whether this can catch the item with a fishing setup at some time.</summary>
     /// <param name="setup">The fishing setup.</param>
@@ -80,7 +90,7 @@ internal class LocationCatches
     /// <param name="tile">Where the player is fishing.</param>
     /// <param name="reader">Reads sources, and skips the ones which can't be read.</param>
     public LocationCatches(string locationId, GameLocation? location, FishingTile tile, SourceReader reader)
-        : this(locationId, location, tile, reader, borrowedBy: []) { }
+        : this(locationId, location, tile, reader, inheritedIds: []) { }
 
     /// <summary>Get the entries which can apply in a location, including those which only apply in part of it.</summary>
     /// <param name="locationId">The location's ID in the data.</param>
@@ -145,6 +155,12 @@ internal class LocationCatches
         return this.Entries.Any(entry => entry.UsesCalendarSeason());
     }
 
+    /// <summary>Get the region with its own weather from which fish are borrowed, if its weather matters.</summary>
+    public LocationClimate? GetOtherRegion()
+    {
+        return this.Entries.Select(entry => entry.GetOtherRegion()).FirstOrDefault(p => p != null);
+    }
+
     /// <summary>Add a value which identifies the entries that are available at a moment. The odds are the same for every moment with the same value.</summary>
     /// <param name="moment">The date, time, and weather.</param>
     /// <param name="key">The value to extend.</param>
@@ -162,16 +178,17 @@ internal class LocationCatches
     /// <returns>Returns the odds, or <c>null</c> if the game never tries the item in <paramref name="onlyFor"/>.</returns>
     public IReadOnlyDictionary<string, double>? GetOdds(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume, string? onlyFor = null)
     {
-        double[] thresholds = this.GetThresholds(setup);
+        double[] thresholds = this.GetThresholds(setup, moment, assume);
         if (thresholds.Length == 1)
-            return this.GetOdds(setup, moment, assume, onlyFor, seed: 0.5)?.Odds;
+            return this.GetOdds(setup, moment, assume, onlyFor, seed: 0.5, new EntryCatch?[this.Entries.Length])?.Odds;
 
         // Entries can use a random number based on the number of fish caught. That number is the same for every entry in one cast, so handle each possible outcome separately.
         Dictionary<string, double>? odds = null;
         double previous = 0;
+        EntryCatch?[] reuse = new EntryCatch?[this.Entries.Length];
         foreach (double threshold in thresholds)
         {
-            if (this.GetOdds(setup, moment, assume, onlyFor, seed: (previous + threshold) / 2) is { } part)
+            if (this.GetOdds(setup, moment, assume, onlyFor, seed: (previous + threshold) / 2, reuse) is { } part)
             {
                 odds ??= [];
                 foreach ((string id, double chance) in part.Odds)
@@ -191,8 +208,8 @@ internal class LocationCatches
     /// <param name="location">The location which has the entries, or <c>null</c> if it isn't loaded.</param>
     /// <param name="tile">Where the player is fishing.</param>
     /// <param name="reader">Reads sources, and skips the ones which can't be read.</param>
-    /// <param name="borrowedBy">The IDs of the locations which borrow these entries.</param>
-    private LocationCatches(string locationId, GameLocation? location, FishingTile tile, SourceReader reader, string[] borrowedBy)
+    /// <param name="inheritedIds">The IDs of the locations from which entries are being borrowed, ending with this one. This is empty for the location where the player is fishing.</param>
+    private LocationCatches(string locationId, GameLocation? location, FishingTile tile, SourceReader reader, string[] inheritedIds)
     {
         LocationClimate here = LocationClimate.Get(tile.Location);
         LocationClimate target = location is null || location == tile.Location ? here : LocationClimate.Get(location);
@@ -200,11 +217,11 @@ internal class LocationCatches
         string? areaId = null;
         location?.TryGetFishAreaForTile(tile.Bobber ?? new Vector2(-1), out areaId, out _);
 
-        this.Entries = LocationCatches.GetSpawns(locationId, location, isBorrowed: borrowedBy.Length > 0)
+        this.Entries = LocationCatches.GetSpawns(locationId, location, isBorrowed: inheritedIds.Length > 0)
             .Where(p => LocationCatches.IsHere(p.Spawn, tile, areaId))
             .Select(p => reader.TryRead(
                 $"fish '{p.Spawn.Id}' in location '{(p.IsShared ? "Default" : locationId)}'",
-                () => new Entry(p.Spawn, p.IsShared, here, target, tile, isOutsideMainArea: tile.Bobber is null && LocationCatches.IsLimited(p.Spawn, areaId), id => this.GetBorrowed(id, locationId, tile, reader, borrowedBy))
+                () => new Entry(p.Spawn, p.IsShared, here, target, tile, isOutsideMainArea: tile.Bobber is null && LocationCatches.IsLimited(p.Spawn, areaId), id => LocationCatches.GetBorrowed(id, tile, reader, inheritedIds))
             ))
             .Where(p => p != null)
             .ToArray()!;
@@ -235,12 +252,14 @@ internal class LocationCatches
 
     /// <summary>Get the values of the shared random number up to which the same entries are tried.</summary>
     /// <param name="setup">The fishing setup.</param>
-    private double[] GetThresholds(FishingSetup setup)
+    /// <param name="moment">The date, time, and weather.</param>
+    /// <param name="assume">Whether to assume that other conditions are true or false.</param>
+    private double[] GetThresholds(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume)
     {
-        if (this.LastThresholds?.Setup != (object)setup)
+        if (this.LastThresholds?.Setup != (object)setup || this.Entries.Any(p => p.HasSeededModifiers()))
         {
             double[] values = this.Entries
-                .SelectMany(entry => entry.GetSeededChances(setup))
+                .SelectMany(entry => entry.GetSeededChances(setup, moment, assume))
                 .Append(1)
                 .Where(p => p is > 0 and <= 1)
                 .Distinct()
@@ -253,18 +272,16 @@ internal class LocationCatches
 
     /// <summary>Get the entries which an item query borrows from another location, if any.</summary>
     /// <param name="query">The item ID or query.</param>
-    /// <param name="locationId">The ID of the location which borrows them.</param>
     /// <param name="tile">Where the player is fishing.</param>
     /// <param name="reader">Reads sources, and skips the ones which can't be read.</param>
-    /// <param name="borrowedBy">The IDs of the locations which borrow this location's entries.</param>
+    /// <param name="inheritedIds">The IDs of the locations from which entries are being borrowed.</param>
     /// <exception cref="FormatException">The query is invalid.</exception>
-    private Borrowed? GetBorrowed(string? query, string locationId, FishingTile tile, SourceReader reader, string[] borrowedBy)
+    private static Borrowed? GetBorrowed(string? query, FishingTile tile, SourceReader reader, string[] inheritedIds)
     {
         if (!LocationCatches.TryGetBorrowed(query, out string[] arguments))
             return null;
 
-        borrowedBy = [.. borrowedBy, locationId];
-        if (borrowedBy.Contains(arguments[0]))
+        if (inheritedIds.Contains(arguments[0]))
             throw new FormatException($"Item query '{query}' borrows from a location which borrows from this one.");
 
         Vector2 bobber = tile.Bobber ?? Vector2.Zero;
@@ -273,7 +290,7 @@ internal class LocationCatches
         int depth = GetNumber(arguments[3], "WATER_DEPTH", -1);
 
         return new Borrowed(
-            new LocationCatches(arguments[0], Game1.getLocationFromName(arguments[0]), tile with { Bobber = new Vector2(x, y) }, reader, borrowedBy),
+            new LocationCatches(arguments[0], Game1.getLocationFromName(arguments[0]), tile with { Bobber = new Vector2(x, y) }, reader, [.. inheritedIds, arguments[0]]),
             Depth: depth >= 0 ? depth : null
         );
 
@@ -293,17 +310,25 @@ internal class LocationCatches
     /// <param name="assume">Whether to assume that other conditions are true or false.</param>
     /// <param name="onlyFor">The qualified ID of the only item for which to get the odds, or <c>null</c> for all items.</param>
     /// <param name="seed">The random number which is the same for every entry in one cast.</param>
-    private Distribution? GetOdds(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume, string? onlyFor, double seed)
+    /// <param name="reuse">The results for each entry which doesn't use that random number, if they're already known.</param>
+    private Distribution? GetOdds(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume, string? onlyFor, double seed, EntryCatch?[] reuse)
     {
         List<CatchEntry> entries = new(this.Entries.Length);
         List<double> key = new(this.Entries.Length * 2);
         bool isTried = onlyFor is null;
-        foreach (Entry entry in this.Entries)
+        for (int i = 0; i < this.Entries.Length; i++)
         {
-            if (entry.GetCatch(setup, moment, assume, seed, key) is { } items)
+            Entry entry = this.Entries[i];
+            EntryCatch result = reuse[i] ?? entry.GetCatch(setup, moment, assume, seed);
+            if (!entry.UsesSeed)
+                reuse[i] = result;
+
+            key.AddRange(result.Key);
+            if (result.Items != null)
             {
-                entries.Add(new CatchEntry(entry.Spawn.Precedence, items));
-                isTried = isTried || items.Any(p => p.Id == onlyFor && p.Chance > 0);
+                entries.Add(new CatchEntry(entry.Spawn.Precedence, result.Items));
+                if (!isTried)
+                    isTried = Array.Exists(result.Items, p => p.Id == onlyFor && p.Chance > 0);
             }
         }
         if (!isTried)
@@ -335,6 +360,11 @@ internal class LocationCatches
                 : setup;
         }
     }
+
+    /// <summary>What an entry catches if the game tries it.</summary>
+    /// <param name="Items">The chance to catch each item, or <c>null</c> if it never catches anything.</param>
+    /// <param name="Key">Numbers which identify this result, compared to other results for the same entry.</param>
+    private record EntryCatch((string Id, double Chance)[]? Items, List<double> Key);
 
     /// <summary>The chance to catch each item.</summary>
     /// <param name="odds">The chance for each qualified item ID.</param>
@@ -383,7 +413,7 @@ internal class LocationCatches
         private readonly LocationClimate TargetClimate;
 
         /// <summary>The items which can be caught, with their requirements in <c>Data/Fish</c> if any.</summary>
-        private readonly (SpawnItem Item, FishRequirements? Requirements)[] Items;
+        private readonly (SpawnItem Item, double Share, FishRequirements? Requirements)[] Items;
 
         /// <summary>The entries borrowed from other locations.</summary>
         private readonly Borrowed[] BorrowedItems;
@@ -397,6 +427,9 @@ internal class LocationCatches
         /// <summary>The conditions for Magic Bait.</summary>
         private readonly SpawnConditions MagicBaitConditions;
 
+        /// <summary>The changes to the chance, and when they apply.</summary>
+        private readonly (QuantityModifier Modifier, SpawnConditions Conditions)[] Modifiers;
+
         /// <summary>The requirements in <c>Data/Fish</c> for borrowed items.</summary>
         private readonly Dictionary<string, FishRequirements?> BorrowedRequirements = [];
 
@@ -409,6 +442,9 @@ internal class LocationCatches
         *********/
         /// <summary>The raw data.</summary>
         public SpawnFishData Spawn { get; }
+
+        /// <summary>Whether this uses the random number that is the same for every entry in one cast.</summary>
+        public bool UsesSeed { get; }
 
 
         /*********
@@ -447,23 +483,36 @@ internal class LocationCatches
             string?[] ids = SpawnItems.GetIds(spawn);
             this.ShareById = 1d / ids.Length;
             List<Borrowed> borrowed = [];
-            List<SpawnItem> items = [];
+            List<(SpawnItem, double, FishRequirements?)> items = [];
             foreach (string? id in ids)
             {
                 if (spawn.PerItemCondition is null && getBorrowed(id) is { } from)
                     borrowed.Add(from);
                 else
-                    items.AddRange(SpawnItems.GetItems(Entry.FormatQuery(id, tile.Bobber ?? Vector2.Zero), spawn.PerItemCondition, target.Location).Select(item => item with { Share = item.Share * this.ShareById }));
+                {
+                    SpawnItem[] found = SpawnItems.GetItems(Entry.FormatQuery(id, tile.Bobber ?? Vector2.Zero), spawn.PerItemCondition, target.Location);
+                    items.AddRange(found.Select(item => (item, (item.Share ?? 1d / found.Length) * this.ShareById, this.ReadRequirements(item.ItemId))));
+                }
             }
             this.BorrowedItems = borrowed.ToArray();
-            this.Items = items.Select(item => (item, this.ReadRequirements(item.ItemId))).ToArray();
+            this.Items = items.ToArray();
+
+            this.UsesSeed = spawn.UseFishCaughtSeededRandom || borrowed.Any(p => p.Catches.Entries.Any(entry => entry.UsesSeed));
+
+            // changes to the chance
+            this.Modifiers = (spawn.ChanceModifiers ?? [])
+                .Select(modifier => (
+                    new QuantityModifier { Id = modifier.Id, Modification = modifier.Modification, Amount = modifier.Amount, RandomAmount = modifier.RandomAmount },
+                    SpawnConditions.Read(modifier.Condition, places: places)
+                ))
+                .ToArray();
         }
 
         /// <summary>Get the ways in which this entry can catch an item.</summary>
         /// <param name="itemId">The qualified item ID.</param>
         public IEnumerable<CatchWay> GetWays(string itemId)
         {
-            foreach ((SpawnItem item, FishRequirements? requirements) in this.Items)
+            foreach ((SpawnItem item, _, FishRequirements? requirements) in this.Items)
             {
                 if (item.ItemId == itemId)
                     yield return this.GetWay(itemId, item, requirements, null);
@@ -472,16 +521,17 @@ internal class LocationCatches
             foreach (Borrowed borrowed in this.BorrowedItems)
             {
                 foreach (CatchWay way in borrowed.Catches.GetWays(itemId))
-                    yield return this.GetWay(itemId, null, this.GetBorrowedRequirements(itemId), way);
+                    yield return this.GetWay(itemId, null, this.GetBorrowedRequirements(itemId), (way, borrowed.Depth));
             }
         }
 
         /// <summary>Get the times when the odds can change.</summary>
         public IEnumerable<int> GetTimes()
         {
-            return this.Conditions.Times
+            return this.GetAllConditions().SelectMany(p => p.Times)
                 .Concat(this.Items.Where(_ => !this.Spawn.IgnoreFishDataRequirements).SelectMany(p => p.Requirements?.Times ?? []))
                 .SelectMany(range => new[] { range.From, range.To })
+                .Concat(this.GetAllConditions().SelectMany(p => p.Festivals).Where(p => p.NeedsOpen).Select(p => PassiveFestival.Get(p.Id)?.Data.StartTime).OfType<int>())
                 .Concat(this.BorrowedItems.SelectMany(p => p.Catches.GetTimes()));
         }
 
@@ -489,9 +539,23 @@ internal class LocationCatches
         public bool UsesCalendarSeason()
         {
             return
-                this.Conditions.Seasons.Any(p => p.Place == ConditionPlace.World || (p.Place == ConditionPlace.Target && this.TargetClimate.FixedSeason is null))
+                this.GetAllConditions().SelectMany(p => p.Seasons).Any(p => p.Place == ConditionPlace.World || (p.Place == ConditionPlace.Target && this.TargetClimate.FixedSeason is null))
                 || (this.Spawn.Season.HasValue && this.TargetClimate.FixedSeason is null)
                 || this.BorrowedItems.Any(p => p.Catches.UsesCalendarSeason());
+        }
+
+        /// <summary>Get the region with its own weather from which fish are borrowed, if its weather matters.</summary>
+        public LocationClimate? GetOtherRegion()
+        {
+            bool usesWeather =
+                this.TargetClimate.ContextId != this.HereClimate.ContextId
+                && (
+                    this.GetAllConditions().Any(p => p.Weather.Any(weather => weather.Place == ConditionPlace.Target))
+                    || (!this.Spawn.IgnoreFishDataRequirements && this.GetItemIds().Any(id => this.GetBorrowedRequirements(id) is { } requirements && requirements.InRain != requirements.InSun))
+                );
+            return usesWeather
+                ? this.TargetClimate
+                : this.BorrowedItems.Select(p => p.Catches.GetOtherRegion()).FirstOrDefault(p => p != null);
         }
 
         /// <summary>Add a value which identifies the items that are available at a moment.</summary>
@@ -504,9 +568,12 @@ internal class LocationCatches
             if (this.MagicBaitConditions.Festivals.Length > 0)
                 key.Append(this.IsAvailable(this.MagicBaitConditions, moment, ignoreSeasonField: true) ? '1' : '0');
 
+            foreach ((_, SpawnConditions conditions) in this.Modifiers)
+                key.Append(this.IsAvailable(conditions, moment, ignoreSeasonField: true) ? '1' : '0');
+
             if (!this.Spawn.IgnoreFishDataRequirements)
             {
-                foreach ((_, FishRequirements? requirements) in this.Items)
+                foreach ((_, _, FishRequirements? requirements) in this.Items)
                 {
                     if (requirements != null)
                         key.Append(this.IsAvailable(requirements, moment) ? '1' : '0');
@@ -532,60 +599,69 @@ internal class LocationCatches
             return this.Items.Select(p => p.Item.ItemId).Concat(this.BorrowedItems.SelectMany(p => p.Catches.GetItemIds()));
         }
 
+        /// <summary>Get whether a chance which uses the random number that is the same for every entry in one cast can be different at another moment.</summary>
+        public bool HasSeededModifiers()
+        {
+            return (this.Spawn.UseFishCaughtSeededRandom && this.Modifiers.Length > 0) || this.BorrowedItems.Any(p => p.Catches.Entries.Any(entry => entry.HasSeededModifiers()));
+        }
+
         /// <summary>Get the chances which use the random number that is the same for every entry in one cast.</summary>
         /// <param name="setup">The fishing setup.</param>
-        public IEnumerable<double> GetSeededChances(FishingSetup setup)
+        /// <param name="moment">The date, time, and weather.</param>
+        /// <param name="assume">Whether to assume that other conditions are true or false.</param>
+        public IEnumerable<double> GetSeededChances(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume)
         {
             if (this.Spawn.UseFishCaughtSeededRandom)
-                yield return this.GetChance(setup);
+                yield return this.GetChance(setup, moment, assume);
             foreach (Borrowed borrowed in this.BorrowedItems)
             {
                 foreach (Entry entry in borrowed.Catches.Entries)
                 {
-                    foreach (double chance in entry.GetSeededChances(borrowed.GetSetup(setup)))
+                    foreach (double chance in entry.GetSeededChances(borrowed.GetSetup(setup), moment, assume))
                         yield return chance;
                 }
             }
         }
 
-        /// <summary>Get the chance to catch each item if the game tries this entry, or <c>null</c> if it never catches anything.</summary>
+        /// <summary>Get the chance to catch each item if the game tries this entry.</summary>
         /// <param name="setup">The fishing setup.</param>
         /// <param name="moment">The date, time, and weather.</param>
         /// <param name="assume">Whether to assume that other conditions are true or false.</param>
         /// <param name="seed">The random number which is the same for every entry in one cast.</param>
-        /// <param name="key">A list of numbers to extend with values which identify the result, compared to other results for the same entry.</param>
-        public (string Id, double Chance)[]? GetCatch(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume, double seed, List<double> key)
+        public EntryCatch GetCatch(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume, double seed)
         {
+            List<double> key = [];
             SpawnConditions conditions = setup.HasMagicBait ? this.MagicBaitConditions : this.Conditions;
             double chance = this.IsAvailable(conditions, setup, moment, assume)
-                ? this.GetChance(setup) * conditions.Chance
+                ? this.GetChance(setup, moment, assume)
                 : 0;
-            if (chance > 0 && this.Spawn.UseFishCaughtSeededRandom)
-                chance = seed < this.GetChance(setup) ? conditions.Chance : 0;
+            if (this.Spawn.UseFishCaughtSeededRandom)
+                chance = seed < chance ? 1 : 0;
+            chance *= conditions.Chance;
             if (chance <= 0)
             {
                 key.Add(-1);
-                return null;
+                return new EntryCatch(null, key);
             }
 
             bool isTarget = this.Spawn.ItemId == setup.TargetId;
             (string, double)[] items = new (string, double)[this.Items.Length];
             for (int i = 0; i < items.Length; i++)
             {
-                (SpawnItem item, FishRequirements? requirements) = this.Items[i];
+                (SpawnItem item, double share, FishRequirements? requirements) = this.Items[i];
                 double itemChance = item.Condition?.IsMetIf(assume) == false || this.IsLimitReached(item.ItemId)
                     ? 0
-                    : chance * (item.Share ?? this.ShareById / this.Items.Length) * this.GetRequirementsChance(requirements, setup, moment, isTarget);
+                    : chance * share * this.GetRequirementsChance(requirements, setup, moment, assume, isTarget);
                 items[i] = (item.ItemId, itemChance);
                 key.Add(itemChance);
             }
             if (this.BorrowedItems.Length == 0)
-                return items;
+                return new EntryCatch(items, key);
 
             List<(string, double)> allItems = new(items);
             foreach (Borrowed borrowed in this.BorrowedItems)
             {
-                if (borrowed.Catches.GetOdds(borrowed.GetSetup(setup), moment, assume, null, seed) is not { } odds)
+                if (borrowed.Catches.GetOdds(borrowed.GetSetup(setup), moment, assume, null, seed, new EntryCatch?[borrowed.Catches.Entries.Length]) is not { } odds)
                     continue;
 
                 key.Add(-2 - odds.Id);
@@ -593,47 +669,59 @@ internal class LocationCatches
                 {
                     double itemChance = this.IsLimitReached(id)
                         ? 0
-                        : chance * this.ShareById * borrowedChance * this.GetRequirementsChance(this.GetBorrowedRequirements(id), setup, moment, isTarget);
+                        : chance * this.ShareById * borrowedChance * this.GetRequirementsChance(this.GetBorrowedRequirements(id), setup, moment, assume, isTarget);
                     allItems.Add((id, itemChance));
                     key.Add(itemChance);
                 }
             }
-            return allItems.ToArray();
+            return new EntryCatch(allItems.ToArray(), key);
         }
 
 
         /*********
         ** Private methods
         *********/
+        /// <summary>Get the conditions for this entry and for each change to its chance.</summary>
+        private IEnumerable<SpawnConditions> GetAllConditions()
+        {
+            return this.Modifiers.Select(p => p.Conditions).Prepend(this.Conditions);
+        }
+
         /// <summary>Get one way in which this entry can catch an item.</summary>
         /// <param name="itemId">The qualified item ID.</param>
         /// <param name="item">The item in this entry, if it isn't borrowed.</param>
         /// <param name="requirements">The item's requirements in <c>Data/Fish</c>, if any.</param>
-        /// <param name="inner">The way to catch the item in the location from which it's borrowed, if any.</param>
-        private CatchWay GetWay(string itemId, SpawnItem? item, FishRequirements? requirements, CatchWay? inner)
+        /// <param name="inner">The way to catch the item in the location from which it's borrowed and the fixed depth to use there, if any.</param>
+        private CatchWay GetWay(string itemId, SpawnItem? item, FishRequirements? requirements, (CatchWay Way, int? Depth)? inner)
         {
-            // get conditions
-            List<SourceCondition> conditions = new(this.Conditions.Others);
-            if (item?.Condition != null)
-                conditions.Add(item.Condition);
-            if (inner != null)
-                conditions.AddRange(inner.Conditions);
             bool isLimitReached = this.IsLimitReached(itemId);
-            if (this.Spawn.CatchLimit == 1)
-                conditions.Add(new SourceCondition(I18n.Item_WhereToFind_Condition_Once(), IsMet: !isLimitReached, IsPossible: !isLimitReached, ShowAlways: true) { IsOnce = true });
+            bool isRandomChance = this.Modifiers.Any(p => p.Conditions.Chance < 1 || p.Modifier.RandomAmount?.Count > 0);
 
             return new CatchWay(
                 this.Spawn,
                 IsShared: this.IsShared,
-                IsKnown: item != null ? item.Share.HasValue : inner!.IsKnown,
-                IsBossFish: this.Spawn.IsBossFish || inner?.IsBossFish == true,
-                IsSpent: isLimitReached || inner?.IsSpent == true || this.Conditions.Others.Any(p => p.IsOnce && !p.IsMet),
-                RequireMagicBait: this.Spawn.RequireMagicBait || inner?.RequireMagicBait == true,
-                MinFishingLevel: Math.Max(Math.Max(this.Spawn.MinFishingLevel, inner?.MinFishingLevel ?? 0), this.Spawn.IgnoreFishDataRequirements ? 0 : requirements?.MinFishingLevel ?? 0),
-                MaxDepth: Math.Min(this.Spawn.MaxDistanceFromShore >= 0 ? this.Spawn.MaxDistanceFromShore : int.MaxValue, inner?.MaxDepth ?? int.MaxValue),
-                Festivals: [.. this.Conditions.Festivals.Where(p => !p.IsNegated).Select(p => p.Id), .. inner?.Festivals ?? []],
-                Conditions: conditions.ToArray()
+                IsKnown: !isRandomChance && (item != null ? item.Share.HasValue : inner!.Value.Way.IsKnown),
+                IsBossFish: this.Spawn.IsBossFish || inner?.Way.IsBossFish == true,
+                IsSpent: isLimitReached || inner?.Way.IsSpent == true || this.Conditions.Others.Any(p => p.IsOnce && !p.IsMet),
+                RequireMagicBait: this.Spawn.RequireMagicBait || inner?.Way.RequireMagicBait == true,
+                MinFishingLevel: Math.Max(Math.Max(this.Spawn.MinFishingLevel, inner?.Way.MinFishingLevel ?? 0), this.Spawn.IgnoreFishDataRequirements ? 0 : requirements?.MinFishingLevel ?? 0),
+                MaxDepth: Math.Min(this.Spawn.MaxDistanceFromShore >= 0 ? this.Spawn.MaxDistanceFromShore : int.MaxValue, inner is { Depth: null } ? inner.Value.Way.MaxDepth : int.MaxValue),
+                Festivals: [.. this.Conditions.Festivals.Where(p => !p.IsNegated).Select(p => p.Id), .. inner?.Way.Festivals ?? []],
+                Conditions: GetConditions(this.Conditions, inner?.Way.Conditions),
+                MagicBaitConditions: GetConditions(this.MagicBaitConditions, inner?.Way.MagicBaitConditions)
             );
+
+            SourceCondition[] GetConditions(SpawnConditions own, SourceCondition[]? borrowed)
+            {
+                List<SourceCondition> conditions = new(own.Others);
+                if (item?.Condition != null)
+                    conditions.Add(item.Condition);
+                if (borrowed != null)
+                    conditions.AddRange(borrowed);
+                if (this.Spawn.CatchLimit == 1)
+                    conditions.Add(new SourceCondition(I18n.Item_WhereToFind_Condition_Once(), IsMet: !isLimitReached, IsPossible: !isLimitReached, ShowAlways: true) { IsOnce = true });
+                return conditions.ToArray();
+            }
         }
 
         /// <summary>Get whether the game would try this entry before any random chance.</summary>
@@ -725,19 +813,19 @@ internal class LocationCatches
         {
             if (climate.ContextId == this.HereClimate.ContextId)
                 return moment.IsRaining ? inRain : inSun;
-            if (moment.IsNow)
-                return climate.Location.IsRainingHere() ? inRain : inSun;
-            return inRain || inSun; // another region has its own weather, so either is possible
+            return moment.IsRainingElsewhere ? inRain : inSun;
         }
 
         /// <summary>Get the chance to try this entry.</summary>
         /// <param name="setup">The fishing setup.</param>
-        private double GetChance(FishingSetup setup)
+        /// <param name="moment">The date, time, and weather.</param>
+        /// <param name="assume">Whether to assume that other conditions are true or false.</param>
+        private double GetChance(FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume)
         {
-            if (this.LastChance?.Setup != (object)setup)
+            if (this.LastChance?.Setup != (object)setup || this.Modifiers.Length > 0)
             {
                 bool isTarget = this.Spawn.ItemId == setup.TargetId; // the game also applies the bait bonus if both are null, i.e. an entry with several items and no targeted bait
-                double chance = this.Spawn.GetChance(setup.HasCuriosityLure, Game1.player.DailyLuck, Game1.player.LuckLevel, this.ApplyModifiers, isTarget);
+                double chance = this.Spawn.GetChance(setup.HasCuriosityLure, Game1.player.DailyLuck, Game1.player.LuckLevel, (value, _, mode) => this.ApplyModifiers(value, mode, moment, assume), isTarget);
                 this.LastChance = (setup, Math.Clamp(chance, 0, 1));
             }
             return this.LastChance.Value.Chance;
@@ -747,8 +835,9 @@ internal class LocationCatches
         /// <param name="requirements">The fish requirements, if any.</param>
         /// <param name="setup">The fishing setup.</param>
         /// <param name="moment">The date, time, and weather.</param>
+        /// <param name="assume">Whether to assume that other conditions are true or false.</param>
         /// <param name="isTarget">Whether the bait targets this fish.</param>
-        private double GetRequirementsChance(FishRequirements? requirements, FishingSetup setup, FishingMoment moment, bool isTarget)
+        private double GetRequirementsChance(FishRequirements? requirements, FishingSetup setup, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume, bool isTarget)
         {
             if (requirements is null)
                 return 1;
@@ -765,7 +854,7 @@ internal class LocationCatches
             double chance = requirements.GetChance(setup, this.Spawn.CuriosityLureBuff, isTarget);
             if (this.Spawn.ApplyDailyLuck)
                 chance += Game1.player.DailyLuck;
-            return Math.Clamp(this.ApplyModifiers((float)chance, this.Spawn.ChanceModifiers, this.Spawn.ChanceModifierMode), 0, 1);
+            return Math.Clamp(this.ApplyModifiers((float)chance, this.Spawn.ChanceModifierMode, moment, assume), 0, 1);
         }
 
         /// <summary>Get the requirements in <c>Data/Fish</c> for a borrowed item, if any.</summary>
@@ -810,15 +899,21 @@ internal class LocationCatches
                 .Replace("WATER_DEPTH", FishingSetup.MaxDepth.ToString());
         }
 
-        /// <summary>Apply modifiers from the data to a chance.</summary>
+        /// <summary>Apply the changes in the data to a chance.</summary>
         /// <param name="chance">The chance to change.</param>
-        /// <param name="modifiers">The modifiers to apply, if any.</param>
-        /// <param name="mode">How to combine the modifiers.</param>
-        private float ApplyModifiers(float chance, IList<QuantityModifier>? modifiers, QuantityModifier.QuantityModifierMode mode)
+        /// <param name="mode">How to combine the changes.</param>
+        /// <param name="moment">The date, time, and weather.</param>
+        /// <param name="assume">Whether to assume that other conditions are true or false.</param>
+        private float ApplyModifiers(float chance, QuantityModifier.QuantityModifierMode mode, FishingMoment moment, IReadOnlyDictionary<string, bool>? assume)
         {
-            return modifiers?.Count > 0
-                ? Utility.ApplyQuantityModifiers(chance, modifiers, mode, this.TargetClimate.Location, Game1.player)
-                : chance;
+            if (this.Modifiers.Length == 0)
+                return chance;
+
+            QuantityModifier[] active = this.Modifiers
+                .Where(p => this.IsAvailable(p.Conditions, moment, ignoreSeasonField: true) && p.Conditions.Others.All(condition => condition.IsMetIf(assume)))
+                .Select(p => p.Modifier)
+                .ToArray();
+            return Utility.ApplyQuantityModifiers(chance, active, mode, this.TargetClimate.Location, Game1.player);
         }
     }
 }

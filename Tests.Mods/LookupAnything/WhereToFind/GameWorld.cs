@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using StardewValley;
 using StardewValley.GameData;
+using StardewValley.GameData.Locations;
 using StardewValley.Locations;
 using StardewValley.Network;
 using StardewValley.Objects;
@@ -68,6 +69,18 @@ internal static class GameWorld
         GameWorld.SetWeather("Desert", false);
         GameWorld.SetLocation("FarmHouse");
         GameWorld.FindIslandWalnuts(5);
+    }
+
+    /// <summary>Add an entry which the game tries before any other catch.</summary>
+    /// <param name="locationId">The location ID in the data.</param>
+    /// <param name="itemId">The item ID or query.</param>
+    /// <param name="chance">The chance to catch it.</param>
+    /// <param name="edit">Change the entry, if needed.</param>
+    public static void AddFish(string locationId, string? itemId, float chance, Action<SpawnFishData>? edit = null)
+    {
+        SpawnFishData spawn = new() { Id = $"Example.Mod_{itemId}", ItemId = itemId, Chance = chance, Precedence = -5000, IgnoreFishDataRequirements = true };
+        edit?.Invoke(spawn);
+        (Game1.locationData[locationId].Fish ??= []).Add(spawn);
     }
 
     /// <summary>Remove every location.</summary>

@@ -96,6 +96,9 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
     /// <exception cref="FormatException">The query is invalid.</exception>
     public static SpawnConditions Read(string? condition, string? setsFlag = null, ISet<string>? ignoreKeys = null, ConditionLocations? places = null)
     {
+        if (condition != null && places is { IsExact: true })
+            condition = Regex.Replace(condition, @"\bPLAYER_(LOCATION_(?:CONTEXT|NAME|UNIQUE_NAME)) Current\b", "$1 Here", RegexOptions.IgnoreCase); // the player would be in that location
+
         SpawnConditions result = new(1, [], [], [], [], []);
         if (GameStateQuery.IsImmutablyTrue(condition))
             return result;
@@ -155,7 +158,7 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
                 default:
                     {
                         bool isMet = SpawnConditions.IsMet(rawQuery, places);
-                        bool canChange = places is not { IsExact: true } || !query[0].StartsWithIgnoreCase("LOCATION_") || !SpawnConditions.TryGetPlace(query, out _); // e.g. a location's name never changes
+                        bool canChange = places is not { IsExact: true } || !SpawnConditions.IsFixed(query);
                         result = result.With(new SourceCondition(SpawnConditions.GetText(rawQuery, query, negated), IsMet: isMet, IsPossible: isMet || canChange, ShowAlways: query[0].EqualsIgnoreCase("WEATHER")) { Query = rawKey, IsNegated = negated });
                     }
                     break;
@@ -208,6 +211,16 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
             : I18n.Item_WhereToFind_Condition_NoRain();
     }
 
+    /// <summary>Get the display text for the weather in another region.</summary>
+    /// <param name="rain">Whether it must be raining. If false, it must not be raining.</param>
+    /// <param name="locationName">The display name of a location in that region.</param>
+    public static string GetWeatherText(bool rain, string locationName)
+    {
+        return rain
+            ? I18n.Item_WhereToFind_Condition_RainElsewhere(place: locationName)
+            : I18n.Item_WhereToFind_Condition_NoRainElsewhere(place: locationName);
+    }
+
     /// <summary>Get the display text for a set of times.</summary>
     /// <param name="times">The times to list.</param>
     public static string GetTimeText(IEnumerable<TimeRange> times)
@@ -248,7 +261,23 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
         if (places != null)
             query = Regex.Replace(query, @"\bHere\b", places.Here == places.Target ? "Target" : places.Here.NameOrUniqueName, RegexOptions.IgnoreCase); // 'Here' is where the player is now, not where they'd be when it applies
 
-        return GameStateQuery.CheckConditions(query, places?.Target, Game1.player);
+        return
+            GameStateQuery.CheckConditions(query, places?.Target, Game1.player)
+            || (query == "IS_ISLAND_NORTH_BRIDGE_FIXED" && Game1.MasterPlayer.hasOrWillReceiveMail("Island_UpgradeBridge")); // the game doesn't send the bridge to other players until they visit it
+    }
+
+    /// <summary>Get whether a query always has the same result in a location, e.g. because it checks the location's name.</summary>
+    /// <param name="query">The parsed query.</param>
+    private static bool IsFixed(string[] query)
+    {
+        if (query[0].EqualsIgnoreCase("ANY"))
+            return query.Skip(1).All(raw => GameStateQuery.Parse(raw).All(p => p.Error is null && SpawnConditions.IsFixed(p.Query)));
+
+        return
+            query[0].StartsWithIgnoreCase("LOCATION_")
+            && !query[0].EqualsIgnoreCase("LOCATION_ACCESSIBLE")
+            && !query[0].EqualsIgnoreCase("LOCATION_SEASON")
+            && SpawnConditions.TryGetPlace(query, out _);
     }
 
     /// <summary>Get the place checked by a condition, if it depends on where the entry applies.</summary>

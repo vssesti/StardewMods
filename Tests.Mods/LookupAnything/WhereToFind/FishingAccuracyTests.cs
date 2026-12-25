@@ -137,6 +137,7 @@ internal class FishingAccuracyTests
                     GameSetup.Reset();
                     GameWorld.Load("Forest");
                     ExampleMod.Add();
+                    ExampleMod.BorrowFromOtherRegion();
                     if (locationName == "Farm")
                         ExampleMod.AddFarm();
                     GameWorld.SetDate(season, day, time);
@@ -204,7 +205,7 @@ internal class FishingAccuracyTests
         GameWorld.SetLocation(place.Location.Name);
         player.Position = (place.Tile.Player?.ToVector2() ?? new Vector2(-50, -50)) * Game1.tileSize;
         Game1.random = new Random(seed);
-        string name = $"Fishing, {worldName}, {place.Name.Name} ({place.Location.Name}), {date.Season} {date.Day} {date.Time} {(date.IsRaining ? "rain" : "sun")}, {setup}";
+        string name = $"Fishing, {worldName}, {place.Name.Names[0]} ({place.Location.Name}), {date.Season} {date.Day} {date.Time} {(date.IsRaining ? "rain" : "sun")}, {setup}";
         GameOdds odds = new(10_000, i =>
         {
             uint casts = (uint)(seed * 1_000_000 + i); // the game uses this for its random numbers, so it should be different each time
@@ -213,7 +214,7 @@ internal class FishingAccuracyTests
             if (hasWalnuts)
                 GameWorld.FindIslandWalnuts(0);
             Item item = place.Location.getFish(0, null, place.Depth, player, 0, place.Tile.Bobber!.Value);
-            return place.SpotEntries is null || lines.ContainsKey(item.QualifiedItemId) // a special spot is only listed for its own items
+            return place.SpotEntries is null || lines.ContainsKey(item.QualifiedItemId) || place.SpotEntries.Any(p => p.ItemId == item.QualifiedItemId) // a special spot is only listed for its own items
                 ? [(item.QualifiedItemId, item.Stack)]
                 : [];
         });

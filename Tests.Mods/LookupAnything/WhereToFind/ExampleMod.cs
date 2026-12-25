@@ -34,6 +34,7 @@ internal static class ExampleMod
                 ExampleMod.Fish("(O)136", -50, 0.5f, p => p.Condition = "IS_PASSIVE_FESTIVAL_OPEN Example.Mod_Festival"),
                 ExampleMod.Fish("(O)137", -40, 0.1f, p => p.Condition = "PLAYER_HAS_MAIL Current Example.Mod_Mail"),
                 ExampleMod.Fish("LOCATION_FISH Example.Mod_Island BOBBER_X BOBBER_Y WATER_DEPTH", -30, 0.5f),
+                ExampleMod.Fish("(O)151", -25, 0.2f, p => p.ChanceModifiers = [new() { Id = "rain", Condition = "WEATHER Here Rain Storm GreenRain", Modification = QuantityModifier.ModificationType.Multiply, Amount = 2 }]),
                 ExampleMod.Fish("LOCATION_FISH Example.Mod_Missing BOBBER_X BOBBER_Y WATER_DEPTH", -20, 0.1f)
             ]
         };
@@ -75,6 +76,12 @@ internal static class ExampleMod
             StartTime = 900,
             MapReplacements = new Dictionary<string, string> { ["Mountain"] = "Example.Mod_FestivalMountain" }
         };
+    }
+
+    /// <summary>Let the made-up island borrow fish from the beach, which has the valley's weather.</summary>
+    public static void BorrowFromOtherRegion()
+    {
+        Game1.locationData["Example.Mod_Island"].Fish.Add(ExampleMod.Fish("LOCATION_FISH Beach BOBBER_X BOBBER_Y WATER_DEPTH", -70, 0.5f, p => p.IgnoreFishDataRequirements = false));
     }
 
     /// <summary>Use a made-up farm type which borrows fish, and sometimes uses another location's fish instead.</summary>
