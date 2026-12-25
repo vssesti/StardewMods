@@ -33,15 +33,25 @@ internal class SourceReader
     /// <param name="read">Read the source.</param>
     public FindLine[] Read(string source, Func<IEnumerable<FindLine>> read)
     {
+        return this.TryRead(source, () => read().ToArray()) ?? [];
+    }
+
+    /// <summary>Read a source, or get <c>null</c> if it can't be read.</summary>
+    /// <typeparam name="T">The type of value to read.</typeparam>
+    /// <param name="source">A name which identifies the source in the log.</param>
+    /// <param name="read">Read the source.</param>
+    public T? TryRead<T>(string source, Func<T> read)
+        where T : class
+    {
         try
         {
-            return read().ToArray();
+            return read();
         }
         catch (Exception ex)
         {
             if (this.LoggedErrors.Add(source))
                 this.Monitor.Log($"Can't show where to find items from {source}, because its data couldn't be read. Technical details:\n{ex}", LogLevel.Warn);
-            return [];
+            return null;
         }
     }
 }

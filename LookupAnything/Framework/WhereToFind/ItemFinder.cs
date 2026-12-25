@@ -67,7 +67,8 @@ internal class ItemFinder
         return [
             new GeodeSource(reader),
             new MonsterSource(reader),
-            new DiggingSource()
+            new DiggingSource(),
+            new MineFishingSource(reader)
         ];
     }
 }

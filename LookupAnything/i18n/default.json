@@ -461,6 +461,8 @@
     "item.where-to-find.monster.stick-bug": "Stick Bug",
     "item.where-to-find.monster.truffle-crab": "Truffle Crab",
     "item.where-to-find.digging": "Digging",
+    "item.where-to-find.fishing": "Fishing",
+    "item.where-to-find.attempt.cast": "per cast",
     "item.where-to-find.attempt.dig": "per dig",
     "item.where-to-find.attempt.kill": "per kill",
     "item.where-to-find.attempt.geode": "per geode",
@@ -480,6 +482,8 @@
     "item.where-to-find.condition.bus-repaired": "after the bus is repaired",
     "item.where-to-find.condition.lost-book-found": "after you find your first Lost Book",
     "item.where-to-find.condition.all-lost-books-found": "after you find every Lost Book",
+    "item.where-to-find.condition.fishing-level": "fishing level {{level}}",
+    "item.where-to-find.condition.with-bait": "with {{name}}", // e.g. "with Magic Bait"
     "item.where-to-find.condition.magnifying-glass": "after you get the Magnifying Glass",
     "item.number-crafted.summary": "you made {{count}} of these",
     "item.internal-id.summary": "{{itemId}} (globally unique 'qualified ID': {{qualifiedItemId}})",
