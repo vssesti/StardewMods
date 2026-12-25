@@ -22,6 +22,19 @@
     <ProjectReference Include="..\LookupAnything\LookupAnything.csproj" />
   </ItemGroup>
 
+  <!-- let the tests run the installed game's own code -->
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json" HintPath="$(GamePath)\smapi-internal\Newtonsoft.Json.dll" />
+  </ItemGroup>
+  <Target Name="AddGamePathAttribute" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>GamePath</_Parameter1>
+        <_Parameter2>$(GamePath)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <Service Include="{82A7F48D-3B50-4B1E-B82E-3ADA8210C358}" />
   </ItemGroup>

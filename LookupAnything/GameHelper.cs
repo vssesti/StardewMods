@@ -24,6 +24,7 @@ using Pathoschild.Stardew.LookupAnything.Framework.ItemScanning;
 using Pathoschild.Stardew.LookupAnything.Framework.Models;
 using Pathoschild.Stardew.LookupAnything.Framework.Models.FishData;
 using Pathoschild.Stardew.LookupAnything.Framework.OwnedItems;
+using Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 using StardewModdingAPI;
 using StardewModdingAPI.Utilities;
 using StardewValley;
@@ -59,6 +60,9 @@ internal class GameHelper
 
     /// <summary>Scans the game world for owned items.</summary>
     private readonly WorldItemScanner WorldItemScanner;
+
+    /// <summary>Finds the ways to get an item.</summary>
+    private readonly ItemFinder ItemFinder;
 
     /// <summary>Provides methods for searching and constructing items.</summary>
     private readonly ItemRepository ItemRepository = new();
@@ -124,6 +128,7 @@ internal class GameHelper
         this.Monitor = monitor;
         this.ModRegistry = modRegistry;
         this.WorldItemScanner = new WorldItemScanner(reflection);
+        this.ItemFinder = new ItemFinder(monitor);
 
         this.BetterGameMenu = new BetterGameMenuIntegration(modRegistry, monitor);
         this.BushBloomMod = new BushBloomModIntegration(modRegistry, monitor);
@@ -268,6 +273,14 @@ internal class GameHelper
                 .Select(locator.Locate)
                 .ToArray()
         );
+    }
+
+    /// <summary>Get where an item can be found, and how likely that is for the current player.</summary>
+    /// <param name="item">The item to find.</param>
+    /// <param name="showUncaughtFish">Whether to show where to catch a fish which the player hasn't caught yet.</param>
+    public FindRow GetWhereToFind(Item item, bool showUncaughtFish)
+    {
+        return FindRow.Create(this.ItemFinder.Find(item, showUncaughtFish));
     }
 
     /// <summary>Get whether the specified NPC has social data like a birthday and gift tastes.</summary>

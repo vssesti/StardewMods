@@ -15,6 +15,9 @@ public class ModCollapseLargeFieldsConfig
     /// <summary>In an item lookup, the maximum places with owned items to list before the field is collapsed by default.</summary>
     public int ItemOwnedPlaces { get; set; } = 10;
 
+    /// <summary>In an item lookup, the maximum ways to find the item to list before the field is collapsed by default.</summary>
+    public int ItemFindSources { get; set; } = 10;
+
     /// <summary>In a character lookup, the minimum gift tastes needed before the field is collapsed by default.</summary>
     public int NpcGiftTastes { get; set; } = 75;
 }

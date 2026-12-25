@@ -360,6 +360,7 @@
     "item.sells-to": "Sells to",
     "item.can-be-dyed": "Can be dyed",
     "item.produces-dye": "Produces dye",
+    "item.where-to-find": "Where to find",
 
     // values
     "item.contents.placed": "{{name}} placed",
@@ -415,6 +416,28 @@
     "item.owned-places.cellar-unused": "Unused cellar {{number}}",
     "item.owned-places.island-farmhouse": "Ginger Island Farmhouse",
     "item.owned-places.skull-cavern-entrance": "Skull Cavern Entrance",
+
+    // where to find
+    "item.where-to-find.show": "show {{count}} sources",
+    "item.where-to-find.entry": "{{source}}: {{details}}", // e.g. "Ghost, mine floors 51 to 79: 8.0% (1 in 13) per kill"
+    "item.where-to-find.source-in-place": "{{source}}, {{place}}", // e.g. "Ghost, mine floors 51 to 79"
+    "item.where-to-find.place-needs": "{{place}} ({{needs}})", // e.g. "farm at night (combat level 8)"
+    "item.where-to-find.or": "{{first}} or {{last}}", // first is a value or list, e.g. "mine floors 71 to 79 or Quarry Mine"
+    "item.where-to-find.and": "{{first}} and {{last}}", // first is a value or list, e.g. "20 and 60"
+    "item.where-to-find.odds": "{{odds}} {{attempt}}", // e.g. "24% per cast"
+    "item.where-to-find.odds-up-to": "up to {{odds}} {{attempt}}",
+    "item.where-to-find.low-odds": "{{percent}}% (1 in {{count}})",
+    "item.where-to-find.tiny-odds": "less than 0.1% (1 in {{count}})",
+    "item.where-to-find.unknown-odds": "unknown odds {{attempt}}",
+    "item.where-to-find.amount-or-more": "{{count}} or more",
+    "item.where-to-find.place.dangerous": "dangerous {{place}}", // e.g. "dangerous mine floors 81 to 119"
+    "item.where-to-find.place.mine-floor": "mine floor {{floor}}",
+    "item.where-to-find.place.mine-floors": "mine floors {{floors}}", // e.g. "mine floors 20 and 60" or "mine floors 51 to 79"
+    "item.where-to-find.place.slime-floors": "mine slime floors {{floors}}",
+    "item.where-to-find.place.skull-cavern": "Skull Cavern",
+    "item.where-to-find.place.skull-cavern-from": "Skull Cavern from floor {{floor}}",
+    "item.where-to-find.place.skull-cavern-floor": "Skull Cavern floor {{floor}}",
+    "item.where-to-find.place.skull-cavern-floors": "Skull Cavern floors {{floors}}",
     "item.number-crafted.summary": "you made {{count}} of these",
     "item.internal-id.summary": "{{itemId}} (globally unique 'qualified ID': {{qualifiedItemId}})",
 
@@ -839,6 +862,8 @@
     "config.collapse-fields.item-recipes.name": "Item lookup: recipes",
     "config.collapse-fields.item-owned-places.name": "Item lookup: owned places",
     "config.collapse-fields.item-owned-places.desc": "If an owned item is in more places than this, the lookup menu will replace the list with a clickable link to expand it.",
+    "config.collapse-fields.item-find-sources.name": "Item lookup: where to find",
+    "config.collapse-fields.item-find-sources.desc": "If an item has more sources than this, the lookup menu will replace the list with a clickable link to expand it.",
     "config.collapse-fields.npc-gift-tastes.name": "NPC lookup: gift tastes",
     "config.collapse-fields.any.desc": "If the field contains this many values, the lookup menu will replace the list with a clickable 'show X values' link to expand it.",
 

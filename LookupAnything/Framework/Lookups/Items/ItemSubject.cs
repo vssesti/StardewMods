@@ -327,6 +327,10 @@ internal class ItemSubject : BaseSubject
             }
         }
 
+        // where to find
+        if (showInventoryFields)
+            yield return new WhereToFindField(I18n.Item_WhereToFind(), this.GameHelper.GetWhereToFind(item, this.ShowUncaughtFishSpawnRules), this.CollapseFieldsConfig);
+
         // fish spawn rules
         yield return new FishSpawnRulesField(this.GameHelper, I18n.Item_FishSpawnRules(), itemData, this.ShowUncaughtFishSpawnRules);
 
