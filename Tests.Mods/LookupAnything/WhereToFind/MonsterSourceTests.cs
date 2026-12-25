@@ -82,6 +82,33 @@ internal class MonsterSourceTests
         this.AssertMatchesGame(index);
     }
 
+    /// <summary>Test that the odds for the bonus gems match the game's code.</summary>
+    [TestCase(0)]
+    [TestCase(1)]
+    public void MatchesGame_BonusGems(int difficulty)
+    {
+        MineShaft mine = MineFloor.Create(12, isDangerous: difficulty > 0);
+        Game1.player.timesReachedMineBottom = 1;
+        Game1.random = new Random(difficulty);
+
+        // get lines
+        Dictionary<string, FindLine> lines = new[] { "(O)72", "(O)74" }.ToDictionary(id => id, id => RowData.Find(id).Single(line => line.Name == "Any mine monster"));
+
+        // compare
+        Bug bug = new(Vector2.Zero, 0, mine);
+        new GameOdds(5_000_000, _ =>
+            {
+                if (bug.objectsToDrop.Count > 0)
+                    bug.objectsToDrop.Clear();
+                GameSetup.Set(typeof(Monster), bug, "initializedForLocation", false);
+                bug.InitializeForLocation(mine);
+                return bug.objectsToDrop.Count > 0
+                    ? bug.objectsToDrop.Select(id => ("(O)" + id, 1))
+                    : [];
+            })
+            .ShouldMatch($"Any mine monster, difficulty {difficulty}", lines);
+    }
+
 
     /*********
     ** Private methods
