@@ -199,7 +199,8 @@ internal class MineFloorTests
         for (uint day = 1; day < 300; day++)
         {
             Game1.stats.DaysPlayed = day;
-            if (MineFloor.GetRandomMonsters(MineFloor.Generate(level, isDangerous, (int)day), 100).Any(p => p.Name == monster))
+            MineShaft mine = MineFloor.Generate(level, isDangerous, (int)day);
+            if (!mine.isQuarryArea && MineFloor.GetRandomMonsters(mine, 100).Any(p => p.Name == monster))
                 return true;
         }
         return false;
