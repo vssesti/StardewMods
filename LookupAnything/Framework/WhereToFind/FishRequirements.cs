@@ -6,6 +6,7 @@ using StardewValley;
 namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 
 /// <summary>The requirements to catch a fish in <c>Data/Fish</c>.</summary>
+/// <param name="Difficulty">How hard the fish is to catch.</param>
 /// <param name="Times">The times when the fish can be caught.</param>
 /// <param name="InRain">Whether the fish can be caught when it's raining.</param>
 /// <param name="InSun">Whether the fish can be caught when it isn't raining.</param>
@@ -14,7 +15,7 @@ namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 /// <param name="Chance">The base chance.</param>
 /// <param name="DepthMultiplier">The share of the chance which is lost for each tile closer to land than <paramref name="MaxDepth"/>.</param>
 /// <remarks>Derived from <see cref="GameLocation.CheckGenericFishRequirements"/>.</remarks>
-internal record FishRequirements(TimeRange[] Times, bool InRain, bool InSun, int MinFishingLevel, int MaxDepth, double Chance, double DepthMultiplier)
+internal record FishRequirements(int Difficulty, TimeRange[] Times, bool InRain, bool InSun, int MinFishingLevel, int MaxDepth, double Chance, double DepthMultiplier)
 {
     /*********
     ** Public methods
@@ -44,7 +45,8 @@ internal record FishRequirements(TimeRange[] Times, bool InRain, bool InSun, int
         // other fields
         {
             if (
-                !ArgUtility.TryGetInt(fields, 12, out int minLevel, out string error)
+                !ArgUtility.TryGetInt(fields, 1, out int difficulty, out string error)
+                || !ArgUtility.TryGetInt(fields, 12, out int minLevel, out error)
                 || !ArgUtility.TryGetInt(fields, 9, out int maxDepth, out error)
                 || !ArgUtility.TryGetFloat(fields, 10, out float chance, out error)
                 || !ArgUtility.TryGetFloat(fields, 11, out float depthMultiplier, out error)
@@ -52,8 +54,16 @@ internal record FishRequirements(TimeRange[] Times, bool InRain, bool InSun, int
                 throw new FormatException($"Invalid requirements for fish '{itemId}': {error}.");
 
             string weather = ArgUtility.Get(fields, 7);
-            return new FishRequirements(times.ToArray(), InRain: weather != "sunny", InSun: weather != "rainy", minLevel, maxDepth, chance, depthMultiplier);
+            return new FishRequirements(difficulty, times.ToArray(), InRain: weather != "sunny", InSun: weather != "rainy", minLevel, maxDepth, chance, depthMultiplier);
         }
+    }
+
+    /// <summary>Get whether the fish can be caught with the player's rod.</summary>
+    /// <param name="setup">The player's fishing setup.</param>
+    /// <param name="canUseTrainingRod">Whether the location data allows a Training Rod, or <c>null</c> if it depends on the difficulty.</param>
+    public bool CanUseRod(FishingSetup setup, bool? canUseTrainingRod)
+    {
+        return !setup.IsTrainingRod || (canUseTrainingRod ?? this.Difficulty < 50);
     }
 
     /// <summary>Get the chance for the fish to bite before any changes for the location.</summary>

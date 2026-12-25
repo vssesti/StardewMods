@@ -104,6 +104,7 @@ internal class GameSetup
         Game1.floorPathData = DataLoader.FloorsAndPaths(content);
         Game1.characterData = DataLoader.Characters(content);
         Game1.cropData = DataLoader.Crops(content);
+        Game1.farmAnimalData = DataLoader.FarmAnimals(content);
         Game1.fruitTreeData = DataLoader.FruitTrees(content);
         Game1.buildingData = DataLoader.Buildings(content);
         CraftingRecipe.craftingRecipes = DataLoader.CraftingRecipes(content);
@@ -121,7 +122,9 @@ internal class GameSetup
         Game1.dayOfMonth = 10;
         Game1.timeOfDay = 1200;
         Game1.whichFarm = 0;
+        Game1.whichModFarm = null;
         MineShaft.activeMines.Clear();
+        GameWorld.Unload();
 
         Farmer player = new() { UniqueMultiplayerID = 1 };
         Game1.serverHost = new NetFarmerRoot(player);
@@ -242,7 +245,7 @@ internal class GameSetup
 
         public DefaultTranslations()
         {
-            this.Texts = JObject.Parse(File.ReadAllText(GameSetup.GetModFile("i18n/default.json"))).ToObject<Dictionary<string, string>>()!;
+            this.Texts = JObject.Parse(File.ReadAllText(GameSetup.GetModFile("i18n/default.json"))).ToObject<Dictionary<string, string>>()!.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase);
         }
 
         public string ModID => "Pathoschild.LookupAnything";

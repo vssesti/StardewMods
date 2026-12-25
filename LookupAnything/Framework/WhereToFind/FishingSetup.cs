@@ -37,19 +37,14 @@ internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth
     /// <summary>The qualified ID of the fish which the bait targets, if any.</summary>
     public string? TargetId { get; init; }
 
+    /// <summary>Whether this is a normal rod without bait or tackle which affects the odds.</summary>
+    public bool IsPlainRod => !this.IsTrainingRod && !this.HasCuriosityLure && this.Tries == 1;
+
     /// <summary>Whether the rod has Magic Bait.</summary>
     public bool HasMagicBait => this.BaitId == FishingSetup.MagicBaitId;
 
     /// <summary>The number of times that the game tries each catch.</summary>
     public int Tries => this.BaitId is null or "(O)685" ? 1 : 2;
-
-    /// <summary>The highest number of fish caught at once in the fishing minigame.</summary>
-    public int MaxFish => this.BaitId switch
-    {
-        "(O)774" => 2, // Wild Bait
-        "(O)ChallengeBait" => 3,
-        _ => 1
-    };
 
 
     /*********
@@ -74,10 +69,22 @@ internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth
         };
     }
 
-    /// <summary>Get this setup with a rod that has no bait or tackle.</summary>
+    /// <summary>Get this setup with a normal rod that has no bait or tackle.</summary>
     public FishingSetup WithPlainRod()
     {
-        return new FishingSetup(this.FishingLevel, this.Depth, this.Needs);
+        return new FishingSetup(this.FishingLevel, this.Depth, this.IsTrainingRod ? [.. this.Needs, I18n.Item_WhereToFind_Condition_NotTrainingRod()] : this.Needs);
+    }
+
+    /// <summary>Get the highest number of fish caught at once in the fishing minigame.</summary>
+    /// <param name="isBossFish">Whether the fish is a legendary one.</param>
+    public int GetMaxFish(bool isBossFish)
+    {
+        return this.BaitId switch
+        {
+            "(O)774" when !isBossFish => 2, // Wild Bait
+            "(O)ChallengeBait" => 3,
+            _ => 1
+        };
     }
 
     /// <summary>Get this setup with a rod that only has Magic Bait.</summary>

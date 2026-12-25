@@ -12,6 +12,7 @@ using Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 using StardewValley;
 using StardewValley.GameData.Locations;
 using StardewValley.GameData.Objects;
+using StardewValley.Locations;
 using StardewValley.Monsters;
 using StardewValley.Objects;
 
@@ -227,13 +228,14 @@ internal class ItemFinderTests
     ****/
     /// <summary>Test how many of the game's items have an answer, and that no item is missing.</summary>
     [Test]
-    public void Coverage()
+    public void Coverage([Values("Standard", "Riverland", "Forest", "Hilltop", "Wilderness", "FourCorners", "Beach", "MeadowlandsFarm")] string farmType)
     {
+        GameWorld.Load(farmType);
         string[] all = RowData.GetAllItemIds();
         Dictionary<string, FindLine[]> found = RowData.FindAll();
 
         // report
-        string path = Path.Combine(Environment.GetEnvironmentVariable("WHERE_TO_FIND_OUTPUT") ?? TestContext.CurrentContext.WorkDirectory, "where-to-find");
+        string path = Path.Combine(Environment.GetEnvironmentVariable("WHERE_TO_FIND_OUTPUT") ?? TestContext.CurrentContext.WorkDirectory, $"where-to-find-{farmType}");
         File.WriteAllLines($"{path}-items-found.txt", all.Where(found.ContainsKey).Select(id => $"{id}\t{ItemRegistry.GetData(id).DisplayName}\t{string.Join(" | ", FindRow.Create(found[id]).Lines)}"));
         File.WriteAllLines($"{path}-items-missing.txt", all.Except(found.Keys).Select(id => $"{id}\t{ItemRegistry.GetData(id).DisplayName}"));
         TestContext.Out.WriteLine($"COVERAGE {found.Count} of {all.Length} items have an answer. See {path}-items-missing.txt for the others.");
@@ -254,8 +256,13 @@ internal class ItemFinderTests
         }
         foreach (ObjectGeodeDropData drop in Game1.objectData.Where(p => !p.Key.Contains("MysteryBox")).SelectMany(p => p.Value.GeodeDrops ?? []))
             expected.UnionWith(drop.RandomItemId ?? [drop.ItemId]);
-        foreach (SpawnFishData fish in Game1.locationData["Default"].Fish.Concat(Game1.locationData["UndergroundMine"].Fish))
-            expected.UnionWith(fish.RandomItemId ?? [fish.ItemId == "SECRET_NOTE_OR_ITEM" ? "(O)79" : fish.ItemId]);
+        foreach ((string locationId, LocationData data) in Game1.locationData)
+        {
+            if (locationId is "Temp" or "fishingGame" or "Backwoods" || (locationId.StartsWith("Farm_") && locationId != $"Farm_{farmType}"))
+                continue; // festivals where the player can't keep the fish, a location without water, and other farm types
+            foreach (SpawnFishData fish in data.Fish ?? [])
+                expected.UnionWith((fish.RandomItemId ?? [fish.ItemId]).Where(id => !id.Contains(' ') && id != "SECRET_NOTE_OR_ITEM").Select(id => ItemRegistry.QualifyItemId(id)));
+        }
 
         // items which are only in the game's code
         expected.UnionWith([
@@ -264,15 +271,19 @@ internal class ItemFinderTests
             "(O)107", "(O)221", "(O)273", "(O)275", "(O)279", "(O)288", "(O)394", "(O)413", "(O)437", "(O)439", "(O)456", "(O)485", "(O)527", "(O)531", "(O)534", "(O)580", "(O)581", "(O)582", "(O)583", "(O)584", "(O)680", "(O)725", "(O)797", "(O)829", "(O)831", "(O)833", "(O)835", "(O)857", "(O)858", "(O)874", "(O)875", "(O)876", "(O)896", "(O)930", "(O)GoldCoin", // other monster drops
             "(O)CarrotSeeds", "(O)SummerSquashSeeds", "(O)BroccoliSeeds", "(O)PowdermelonSeeds", "(O)SkillBook_0", "(O)SkillBook_1", "(O)SkillBook_2", "(O)SkillBook_3", "(O)SkillBook_4", // Iridium Golem
             "(O)78", "(O)96", "(O)97", "(O)99", "(O)102", "(O)110", "(O)112", "(O)121", "(O)122", "(O)126", "(O)127", "(O)336", "(O)535", "(O)536", "(O)537", "(O)585", "(O)749", "(O)770", // digging
-            "(O)158", "(O)161", "(O)162", "(O)CaveJelly" // fishing
+            "(O)158", "(O)161", "(O)162", "(O)CaveJelly", "(O)73", "(O)79", "(O)191", "(O)842", "(O)TroutDerbyTag" // fishing
         ]);
         found.Keys.Should().Contain(expected);
+        found.Should().HaveCount(farmType == "Beach" ? 300 : 295); // only the beach farm gives a Cockle, Coral, Mussel, Oyster, and 'Boat'
     }
 
     /// <summary>Test that lookups don't change the game state, its random numbers, or the loaded data.</summary>
     [Test]
     public void ReadOnly()
     {
+        GameWorld.Load("Beach");
+        GameWorld.FindIslandWalnuts(2);
+        Game1.player.secretNotesSeen.Add(25);
         RowData.StartSpecialOrder("QiChallenge2");
         Item[] items = RowData.GetAllItemIds().Select(id => ItemRegistry.Create(id)).ToArray(); // creating an item can use random numbers, but a lookup is for an existing item
         Random random = new(5);
@@ -293,9 +304,15 @@ internal class ItemFinderTests
     }
 
     /// <summary>Test that the row is fast enough for every item.</summary>
-    [Test]
-    public void Speed()
+    /// <param name="farmType">The player's farm type.</param>
+    /// <param name="bait">The bait in the player's rod.</param>
+    [Test, Pairwise]
+    public void Speed([Values("Standard", "Riverland", "Forest", "Hilltop", "Wilderness", "FourCorners", "Beach", "MeadowlandsFarm")] string farmType, [Values("bait 685", "target 143", "curiosity lure")] string bait)
     {
+        GameWorld.Load(farmType);
+        GameWorld.HoldRod(bait);
+        GameWorld.FindIslandWalnuts(0);
+
         // the mod prepares when a day starts
         ItemFinder finder = new(new TestMonitor(null));
         Stopwatch timer = Stopwatch.StartNew();
@@ -309,17 +326,18 @@ internal class ItemFinderTests
         TestContext.Out.WriteLine($"SPEED first lookup: {timer.Elapsed.TotalMilliseconds:N1} ms");
         timer.Elapsed.TotalMilliseconds.Should().BeLessThan(100);
 
-        // time each item, using the best of three to ignore other programs
+        // time each item, using the best of three for slow ones to ignore other programs
         (string Id, double Time)[] times = RowData.GetAllItemIds()
             .Select(id =>
             {
                 Item item = ItemRegistry.Create(id);
-                double best = Enumerable.Range(0, 3).Min(_ =>
+                double best = double.MaxValue;
+                for (int i = 0; i < 3 && best > 10; i++)
                 {
                     Stopwatch itemTimer = Stopwatch.StartNew();
                     FindRow.Create(finder.Find(item, true));
-                    return itemTimer.Elapsed.TotalMilliseconds;
-                });
+                    best = Math.Min(best, itemTimer.Elapsed.TotalMilliseconds);
+                }
                 return (id, best);
             })
             .OrderByDescending(p => p.best)
@@ -361,7 +379,13 @@ internal class ItemFinderTests
             JsonConvert.SerializeObject(Game1.objectData),
             JsonConvert.SerializeObject(Game1.locationData),
             JsonConvert.SerializeObject(DataLoader.Monsters(Game1.content)),
-            $"{Game1.season} {Game1.dayOfMonth} {Game1.timeOfDay} {Game1.isRaining}"
+            $"{Game1.season} {Game1.dayOfMonth} {Game1.timeOfDay} {Game1.isRaining} {Game1.currentLocation?.Name}",
+            string.Join(",", player.team.limitedNutDrops.Pairs.Select(p => $"{p.Key} {p.Value}")),
+            string.Join(",", player.team.collectedNutTracker),
+            string.Join(",", player.mailForTomorrow),
+            string.Join(",", player.questLog.Select(p => p.id.Value)),
+            string.Join(",", Game1.locations.Select(p => $"{p.Name} {p.IsRainingHere()} {p.GetSeason()} {p.map?.Properties.Count} {p.debris.Count}")),
+            (Game1.getLocationFromName("IslandSouthEast") as IslandSouthEast)?.fishedWalnut.Value
         );
     }
 }

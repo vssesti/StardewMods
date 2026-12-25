@@ -10,7 +10,33 @@ namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 /// <param name="IsMet">Whether the condition is true now.</param>
 /// <param name="IsPossible">Whether the condition is true now or can still become true.</param>
 /// <param name="ShowAlways">Whether to mention the condition even if it's true now, e.g. because it's a season.</param>
-internal record SourceCondition(string Text, bool IsMet, bool IsPossible = true, bool ShowAlways = false);
+internal record SourceCondition(string Text, bool IsMet, bool IsPossible = true, bool ShowAlways = false)
+{
+    /*********
+    ** Accessors
+    *********/
+    /// <summary>What the condition checks, without any negation. Conditions with the same value depend on the same thing.</summary>
+    public string? Query { get; init; }
+
+    /// <summary>Whether the <see cref="Query"/> must be false.</summary>
+    public bool IsNegated { get; init; }
+
+    /// <summary>Whether this is only met until the player gets the item once.</summary>
+    public bool IsOnce { get; init; }
+
+
+    /*********
+    ** Public methods
+    *********/
+    /// <summary>Get whether the condition would be true.</summary>
+    /// <param name="assume">Whether to assume that queries are true or false, instead of checking them now.</param>
+    public bool IsMetIf(IReadOnlyDictionary<string, bool>? assume)
+    {
+        return assume != null && this.Query != null && assume.TryGetValue(this.Query, out bool value)
+            ? value != this.IsNegated
+            : this.IsMet;
+    }
+}
 
 /// <summary>An item which a source can give.</summary>
 /// <param name="ItemId">The qualified item ID.</param>

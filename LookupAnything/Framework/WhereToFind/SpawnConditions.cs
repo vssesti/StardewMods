@@ -30,14 +30,50 @@ internal record TimeRange(int From, int To)
     }
 }
 
+/// <summary>The locations where an entry applies.</summary>
+/// <param name="Here">The location where the player would be.</param>
+/// <param name="Target">The location which has the entry.</param>
+/// <param name="IsExact">Whether the entry only applies in these locations, instead of in any similar location.</param>
+internal record ConditionLocations(GameLocation Here, GameLocation Target, bool IsExact);
+
+/// <summary>The place whose season or weather a condition checks.</summary>
+internal enum ConditionPlace
+{
+    /// <summary>The calendar season, which is the same everywhere.</summary>
+    World,
+
+    /// <summary>The location where the player is.</summary>
+    Here,
+
+    /// <summary>The location which has the entry. For fishing, this is another location if the fish is borrowed.</summary>
+    Target
+}
+
+/// <summary>A condition for the season.</summary>
+/// <param name="Place">The place whose season is checked.</param>
+/// <param name="Seasons">The seasons in which the condition is met.</param>
+internal record SeasonCondition(ConditionPlace Place, Season[] Seasons);
+
+/// <summary>A condition for the weather.</summary>
+/// <param name="Place">The place whose weather is checked.</param>
+/// <param name="InRain">Whether the condition is met when it's raining.</param>
+/// <param name="InSun">Whether the condition is met when it isn't raining.</param>
+internal record WeatherCondition(ConditionPlace Place, bool InRain, bool InSun);
+
+/// <summary>A condition for a passive festival.</summary>
+/// <param name="Id">The festival's ID.</param>
+/// <param name="NeedsOpen">Whether the festival must be open, instead of only being today.</param>
+/// <param name="IsNegated">Whether the condition is met without the festival.</param>
+internal record FestivalCondition(string Id, bool NeedsOpen, bool IsNegated);
+
 /// <summary>The conditions for a spawn entry in the game data, split into the parts which affect how its odds are shown.</summary>
 /// <param name="Chance">The chance that random conditions are true.</param>
-/// <param name="Seasons">The seasons in which the entry is available.</param>
-/// <param name="InRain">Whether the entry is available when it's raining.</param>
-/// <param name="InSun">Whether the entry is available when it isn't raining.</param>
+/// <param name="Seasons">The conditions for the season.</param>
+/// <param name="Weather">The conditions for the weather.</param>
 /// <param name="Times">The times when the entry is available, or empty for any time.</param>
+/// <param name="Festivals">The conditions for passive festivals.</param>
 /// <param name="Others">Any other conditions.</param>
-internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bool InSun, TimeRange[] Times, SourceCondition[] Others)
+internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, WeatherCondition[] Weather, TimeRange[] Times, FestivalCondition[] Festivals, SourceCondition[] Others)
 {
     /*********
     ** Fields
@@ -46,7 +82,7 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
     public static readonly Season[] AllSeasons = [Season.Spring, Season.Summer, Season.Fall, Season.Winter];
 
     /// <summary>The weather IDs which count as rain.</summary>
-    private static readonly string[] RainWeathers = [Game1.weather_rain, Game1.weather_lightning, Game1.weather_green_rain];
+    public static readonly string[] RainWeathers = [Game1.weather_rain, Game1.weather_lightning, Game1.weather_green_rain];
 
 
     /*********
@@ -56,11 +92,11 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
     /// <param name="condition">The game state query to read.</param>
     /// <param name="setsFlag">The mail flag set by the entry, if any. An entry which needs this flag to be unset can only happen once.</param>
     /// <param name="ignoreKeys">The query names to ignore.</param>
-    /// <param name="location">The location where the entry applies, or <c>null</c> for the current location.</param>
+    /// <param name="places">The locations where the entry applies, or <c>null</c> for the current location.</param>
     /// <exception cref="FormatException">The query is invalid.</exception>
-    public static SpawnConditions Read(string? condition, string? setsFlag = null, ISet<string>? ignoreKeys = null, GameLocation? location = null)
+    public static SpawnConditions Read(string? condition, string? setsFlag = null, ISet<string>? ignoreKeys = null, ConditionLocations? places = null)
     {
-        SpawnConditions result = new(1, SpawnConditions.AllSeasons, true, true, [], []);
+        SpawnConditions result = new(1, [], [], [], [], []);
         if (GameStateQuery.IsImmutablyTrue(condition))
             return result;
         if (GameStateQuery.IsImmutablyFalse(condition))
@@ -76,6 +112,8 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
             if (ignoreKeys?.Contains(query[0]) == true)
                 continue;
 
+            string rawQuery = rawQueries[i].Trim();
+            string rawKey = negated ? rawQuery.TrimStart('!') : rawQuery;
             switch (query[0].ToUpperInvariant())
             {
                 case "RANDOM" when double.TryParse(ArgUtility.Get(query, 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double chance):
@@ -86,15 +124,20 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
                     break;
 
                 case "SEASON":
-                case "LOCATION_SEASON":
-                    {
-                        string[] names = query.Skip(query[0].EqualsIgnoreCase("SEASON") ? 1 : 2).ToArray();
-                        result = result with { Seasons = result.Seasons.Where(season => names.Any(name => name.EqualsIgnoreCase(season.ToString())) != negated).ToArray() };
-                    }
+                    result = result with { Seasons = [.. result.Seasons, SpawnConditions.GetSeasons(ConditionPlace.World, query.Skip(1), negated)] };
                     break;
 
-                case "WEATHER" when SpawnConditions.TryGetSimpleWeather(query, out bool rain, out bool sun):
-                    result = result with { InRain = result.InRain && rain != negated, InSun = result.InSun && sun != negated };
+                case "LOCATION_SEASON" when SpawnConditions.TryGetPlace(query, out ConditionPlace place):
+                    result = result with { Seasons = [.. result.Seasons, SpawnConditions.GetSeasons(place, query.Skip(2), negated)] };
+                    break;
+
+                case "WEATHER" when SpawnConditions.TryGetPlace(query, out ConditionPlace place) && SpawnConditions.TryGetSimpleWeather(query, out bool rain, out bool sun):
+                    result = result with { Weather = [.. result.Weather, new WeatherCondition(place, InRain: rain != negated, InSun: sun != negated)] };
+                    break;
+
+                case "IS_PASSIVE_FESTIVAL_OPEN" when query.Length == 2:
+                case "IS_PASSIVE_FESTIVAL_TODAY" when query.Length == 2:
+                    result = result with { Festivals = [.. result.Festivals, new FestivalCondition(query[1], NeedsOpen: query[0].EqualsIgnoreCase("IS_PASSIVE_FESTIVAL_OPEN"), IsNegated: negated)] };
                     break;
 
                 case "TIME" when !negated && result.Times.Length == 0 && int.TryParse(ArgUtility.Get(query, 1), out int from):
@@ -104,13 +147,17 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
 
                 case "PLAYER_HAS_MAIL" when negated && setsFlag != null && query.Length == 3 && query[2] == setsFlag:
                     {
-                        bool isUnset = SpawnConditions.IsMet(rawQueries[i], location);
-                        result = result.With(new SourceCondition(I18n.Item_WhereToFind_Condition_Once(), IsMet: isUnset, IsPossible: isUnset, ShowAlways: true));
+                        bool isUnset = SpawnConditions.IsMet(rawQuery, places);
+                        result = result.With(new SourceCondition(I18n.Item_WhereToFind_Condition_Once(), IsMet: isUnset, IsPossible: isUnset, ShowAlways: true) { Query = rawKey, IsNegated = true, IsOnce = true });
                     }
                     break;
 
                 default:
-                    result = result.With(new SourceCondition(SpawnConditions.GetText(rawQueries[i], query, negated), IsMet: SpawnConditions.IsMet(rawQueries[i], location), ShowAlways: query[0].EqualsIgnoreCase("WEATHER")));
+                    {
+                        bool isMet = SpawnConditions.IsMet(rawQuery, places);
+                        bool canChange = places is not { IsExact: true } || !query[0].StartsWithIgnoreCase("LOCATION_") || !SpawnConditions.TryGetPlace(query, out _); // e.g. a location's name never changes
+                        result = result.With(new SourceCondition(SpawnConditions.GetText(rawQuery, query, negated), IsMet: isMet, IsPossible: isMet || canChange, ShowAlways: query[0].EqualsIgnoreCase("WEATHER")) { Query = rawKey, IsNegated = negated });
+                    }
                     break;
             }
         }
@@ -123,12 +170,24 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
     {
         List<SourceCondition> conditions = new(this.Others);
 
-        if (this.Seasons.Length < SpawnConditions.AllSeasons.Length)
-            conditions.Add(new SourceCondition(SpawnConditions.GetSeasonText(this.Seasons), IsMet: this.Seasons.Contains(Game1.season), IsPossible: this.Seasons.Length > 0, ShowAlways: true));
-        if (!this.InRain || !this.InSun)
-            conditions.Add(new SourceCondition(SpawnConditions.GetWeatherText(this.InRain), IsMet: Game1.isRaining ? this.InRain : this.InSun, IsPossible: this.InRain || this.InSun, ShowAlways: true));
+        Season[] seasons = SpawnConditions.AllSeasons.Where(season => this.Seasons.All(p => p.Seasons.Contains(season))).ToArray();
+        if (seasons.Length < SpawnConditions.AllSeasons.Length)
+            conditions.Add(new SourceCondition(SpawnConditions.GetSeasonText(seasons), IsMet: seasons.Contains(Game1.season), IsPossible: seasons.Length > 0, ShowAlways: true));
+
+        bool inRain = this.Weather.All(p => p.InRain);
+        bool inSun = this.Weather.All(p => p.InSun);
+        if (!inRain || !inSun)
+            conditions.Add(new SourceCondition(SpawnConditions.GetWeatherText(inRain), IsMet: Game1.isRaining ? inRain : inSun, IsPossible: inRain || inSun, ShowAlways: true));
+
         if (this.Times.Length > 0)
             conditions.Add(new SourceCondition(SpawnConditions.GetTimeText(this.Times), IsMet: this.Times.Any(p => p.Contains(Game1.timeOfDay)), ShowAlways: true));
+
+        foreach (FestivalCondition festival in this.Festivals)
+        {
+            bool isNow = festival.NeedsOpen ? Utility.IsPassiveFestivalOpen(festival.Id) : Utility.IsPassiveFestivalDay(festival.Id);
+            string text = PassiveFestival.Get(festival.Id)?.GetText() ?? festival.Id;
+            conditions.Add(new SourceCondition(festival.IsNegated ? I18n.ConditionOrContextTag_Negate(value: text) : text, IsMet: isNow != festival.IsNegated, ShowAlways: !festival.IsNegated));
+        }
 
         return conditions.ToArray();
     }
@@ -183,13 +242,32 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
 
     /// <summary>Get whether a game state query is true now.</summary>
     /// <param name="query">The query to check.</param>
-    /// <param name="location">The location where it applies, or <c>null</c> for the current location.</param>
-    private static bool IsMet(string query, GameLocation? location)
+    /// <param name="places">The locations where it applies, or <c>null</c> for the current location.</param>
+    private static bool IsMet(string query, ConditionLocations? places)
     {
-        if (location != null)
-            query = Regex.Replace(query, @"\bHere\b", "Target", RegexOptions.IgnoreCase); // 'Here' is where the player is now, not where they'd be when it applies
+        if (places != null)
+            query = Regex.Replace(query, @"\bHere\b", places.Here == places.Target ? "Target" : places.Here.NameOrUniqueName, RegexOptions.IgnoreCase); // 'Here' is where the player is now, not where they'd be when it applies
 
-        return GameStateQuery.CheckConditions(query, location, Game1.player);
+        return GameStateQuery.CheckConditions(query, places?.Target, Game1.player);
+    }
+
+    /// <summary>Get the place checked by a condition, if it depends on where the entry applies.</summary>
+    /// <param name="query">The parsed query, whose first argument is the location.</param>
+    /// <param name="place">The place which is checked.</param>
+    private static bool TryGetPlace(string[] query, out ConditionPlace place)
+    {
+        string? name = ArgUtility.Get(query, 1);
+        place = name.EqualsIgnoreCase("Target") ? ConditionPlace.Target : ConditionPlace.Here;
+        return place == ConditionPlace.Target || name.EqualsIgnoreCase("Here");
+    }
+
+    /// <summary>Get a condition for the season.</summary>
+    /// <param name="place">The place whose season is checked.</param>
+    /// <param name="names">The season names in the query.</param>
+    /// <param name="negated">Whether it must not be one of those seasons.</param>
+    private static SeasonCondition GetSeasons(ConditionPlace place, IEnumerable<string> names, bool negated)
+    {
+        return new SeasonCondition(place, SpawnConditions.AllSeasons.Where(season => names.Any(name => name.EqualsIgnoreCase(season.ToString())) != negated).ToArray());
     }
 
     /// <summary>Get whether a weather query only depends on whether it's raining.</summary>
@@ -206,8 +284,7 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
 
         (rain, sun) = (allRain, allSun);
         return
-            ArgUtility.Get(query, 1)?.ToUpperInvariant() is "HERE" or "TARGET"
-            && (allRain || allSun)
+            (allRain || allSun)
             && names.All(name => SpawnConditions.RainWeathers.Any(name.EqualsIgnoreCase) ? allRain : allSun);
     }
 
@@ -217,10 +294,36 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
     /// <param name="negated">Whether the query must be false.</param>
     private static string GetText(string rawQuery, string[] query, bool negated)
     {
-        if (!negated)
+        if (negated)
         {
             switch (query[0].ToUpperInvariant())
             {
+                case "IS_FESTIVAL_DAY" when query.Length == 1:
+                    return I18n.Item_WhereToFind_Condition_NotFestivalDay();
+
+                case "PLAYER_HAS_ITEM" when query.Length == 3 && query[1].EqualsIgnoreCase("Current") && ItemRegistry.GetData(query[2]) is { } item:
+                    return I18n.Item_WhereToFind_Condition_WithoutItem(name: item.DisplayName);
+
+                case "PLAYER_HAS_MAIL" when query.Length == 3 && query[2] == "henchmanGone":
+                    return I18n.Item_WhereToFind_Condition_BeforeHenchmanLeaves(mayonnaise: ItemRegistry.GetDataOrErrorItem("(O)308").DisplayName);
+
+                case "PLAYER_SPECIAL_ORDER_RULE_ACTIVE" when query.Length == 3:
+                    return I18n.Item_WhereToFind_Condition_NotSpecialOrder(name: SpawnConditions.GetSpecialOrderRuleNames(query[2]));
+            }
+        }
+        else
+        {
+            switch (query[0].ToUpperInvariant())
+            {
+                case "IS_ISLAND_NORTH_BRIDGE_FIXED":
+                    return I18n.Item_WhereToFind_Condition_DigSiteBridgeRepaired();
+
+                case "PLAYER_HAS_MAIL" when query.Length == 3 && query[2] == "cursed_doll":
+                    return I18n.Item_WhereToFind_Condition_SecretChannelWatched(season: Utility.getSeasonNameFromNumber((int)Season.Fall));
+
+                case "PLAYER_HAS_MAIL" when query.Length == 3 && query[2] == "islandNorthCaveOpened":
+                    return I18n.Item_WhereToFind_Condition_SnailFreed();
+
                 case "PLAYER_STAT" when query.Length == 4 && query[2].EqualsIgnoreCase("GeodesCracked"):
                     return I18n.Item_WhereToFind_Condition_GeodesOpened(count: query[3]);
 
@@ -242,14 +345,29 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
     /// <param name="rule">The special order rule.</param>
     private static string GetSpecialOrderRuleText(string rule)
     {
+        return I18n.Item_WhereToFind_Condition_SpecialOrder(name: SpawnConditions.GetSpecialOrderRuleNames(rule));
+    }
+
+    /// <summary>Get the display names of the special orders with a given rule.</summary>
+    /// <param name="rule">The special order rule.</param>
+    private static string GetSpecialOrderRuleNames(string rule)
+    {
         Dictionary<string, SpecialOrderData> orders = DataLoader.SpecialOrders(Game1.content);
-        return SpawnConditions.GetSpecialOrderText(key => orders[key].SpecialRule?.Split(',').Any(p => p.Trim() == rule) == true, rule);
+        return SpawnConditions.GetSpecialOrderNames(key => orders[key].SpecialRule?.Split(',').Any(p => p.Trim() == rule) == true, rule);
     }
 
     /// <summary>Get the display text for a condition which needs a special order.</summary>
     /// <param name="matches">Get whether a special order ID meets the condition.</param>
     /// <param name="defaultName">The name to use if no order matches.</param>
     private static string GetSpecialOrderText(Func<string, bool> matches, string defaultName)
+    {
+        return I18n.Item_WhereToFind_Condition_SpecialOrder(name: SpawnConditions.GetSpecialOrderNames(matches, defaultName));
+    }
+
+    /// <summary>Get the display names of matching special orders.</summary>
+    /// <param name="matches">Get whether to include a special order ID.</param>
+    /// <param name="defaultName">The name to use if no order matches.</param>
+    private static string GetSpecialOrderNames(Func<string, bool> matches, string defaultName)
     {
         string[] names = DataLoader.SpecialOrders(Game1.content)
             .Where(p => matches(p.Key))
@@ -258,6 +376,6 @@ internal record SpawnConditions(double Chance, Season[] Seasons, bool InRain, bo
             .DefaultIfEmpty(defaultName)
             .Select(name => $"\"{name}\"")
             .ToArray();
-        return I18n.Item_WhereToFind_Condition_SpecialOrder(name: FindPlace.JoinAlternatives(names));
+        return FindPlace.JoinAlternatives(names);
     }
 }

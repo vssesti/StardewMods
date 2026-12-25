@@ -12,7 +12,9 @@ using StardewValley.Internal;
 using StardewValley.Locations;
 using StardewValley.Menus;
 using StardewValley.Monsters;
+using StardewValley.Network;
 using StardewValley.Objects;
+using StardewValley.Tools;
 
 namespace Pathoschild.Stardew.Tests.Mods.LookupAnything.WhereToFind;
 
@@ -71,6 +73,11 @@ internal class CopiedCodeTests
         // fishing
         yield return Case("fishing in the mines", "A279E6CD5A9F", Methods<MineShaft>(nameof(MineShaft.getFish)));
         yield return Case("fishing based on location data", "820177FBBC24", [.. Methods<GameLocation>(nameof(GameLocation.getFish), nameof(GameLocation.GetFishFromLocationData), "CheckGenericFishRequirements"), .. Methods<SpawnFishData>(nameof(SpawnFishData.GetChance))]);
+        yield return Case("water depth and cast distance", "E109F634243E", [.. Methods<FishingRod>(nameof(FishingRod.distanceToLand), "getAddedDistance"), .. Methods<GameLocation>(nameof(GameLocation.isTileFishable), nameof(GameLocation.isWaterTile)), .. Methods<Railroad>(nameof(Railroad.isTileFishable))]);
+        yield return Case("borrowed fish", "9959CD6E0DF8", Methods(typeof(ItemQueryResolver.DefaultResolvers), nameof(ItemQueryResolver.DefaultResolvers.LOCATION_FISH)));
+        yield return Case("special catches on the farm, Ginger Island, and Railroad", "67DECBD6C8A8", [.. Methods<Farm>(nameof(Farm.getFish)), .. Methods<IslandLocation>(nameof(IslandLocation.getFish)), .. Methods<IslandSouthEast>(nameof(IslandSouthEast.getFish)), .. Methods<Railroad>(nameof(Railroad.getFish))]);
+        yield return Case("Trout Derby tag", "29C0F13B07AB", Methods<FishingRod>(nameof(FishingRod.doneHoldingFish)));
+        yield return Case("season and weather in a location", "BF6E4A9D7DE5", [.. Methods<GameLocation>(nameof(GameLocation.GetSeason), "LoadSeasonOverride", nameof(GameLocation.GetWeather)), .. Methods<LocationWeather>(nameof(LocationWeather.UpdateDailyWeather)), .. Methods<Game1>(nameof(Game1.getWeatherModificationsForDate))]);
         yield return Case("fish caught at once", "B42A077CBAFD", [.. typeof(BobberBar).GetConstructors(CopiedCodeTests.AnyDeclared).Where(p => !p.IsStatic), .. Methods<BobberBar>(nameof(BobberBar.update))]);
         yield return Case("secret notes", "303C6F9B4B07", [.. Methods<GameLocation>(nameof(GameLocation.tryToCreateUnseenSecretNote), nameof(GameLocation.HasUnlockedAreaSecretNotes)), .. Methods(typeof(ItemQueryResolver.DefaultResolvers), nameof(ItemQueryResolver.DefaultResolvers.SECRET_NOTE_OR_ITEM))]);
     }

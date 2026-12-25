@@ -429,7 +429,9 @@
     "item.where-to-find.low-odds": "{{percent}}% (1 in {{count}})",
     "item.where-to-find.tiny-odds": "less than 0.1% (1 in {{count}})",
     "item.where-to-find.unknown-odds": "unknown odds {{attempt}}",
+    "item.where-to-find.already-caught": "already caught", // shown instead of the odds, e.g. "Fishing, Mountains: already caught, once"
     "item.where-to-find.amount-or-more": "{{count}} or more",
+    "item.where-to-find.festival-date": "{{season}} {{day}}", // day is a number or range, e.g. "Winter 15 to 17"
     "item.where-to-find.place.dangerous": "dangerous {{place}}", // e.g. "dangerous mine floors 81 to 119"
     "item.where-to-find.place.normal": "normal {{place}}", // only used while the mines are dangerous, e.g. "normal mine floors 51 to 79"
     "item.where-to-find.place.mine-floor": "mine floor {{floor}}",
@@ -454,6 +456,26 @@
     "item.where-to-find.place.volcano-from-floor": "Volcano Dungeon from floor {{floor}}",
     "item.where-to-find.place.volcano-mushroom-floors": "Volcano Dungeon mushroom floors",
     "item.where-to-find.place.volcano-crates": "Volcano Dungeon crates",
+    "item.where-to-find.place.anywhere-outside-mines": "anywhere outside the mines",
+    "item.where-to-find.place.anywhere-on-island": "anywhere on Ginger Island",
+    "item.where-to-find.place.anywhere-except-island": "anywhere except the mines and Ginger Island",
+    "item.where-to-find.place.boat-tunnel": "dock behind Willy's shop",
+    "item.where-to-find.place.island-farm-cave": "Ginger Island farm cave",
+    "item.where-to-find.part.river": "river", // a part of a location, e.g. "Pelican Town (river)"
+    "item.where-to-find.part.fountain": "fountain",
+    "item.where-to-find.part.ocean": "ocean",
+    "item.where-to-find.part.south-pond": "south pond",
+    "item.where-to-find.part.star-shaped-pool": "star-shaped pool",
+    "item.where-to-find.part.waterfall": "waterfall",
+    "item.where-to-find.part.northwest": "northwest",
+    "item.where-to-find.part.north": "north",
+    "item.where-to-find.part.northeast": "northeast",
+    "item.where-to-find.part.west": "west",
+    "item.where-to-find.part.center": "center",
+    "item.where-to-find.part.east": "east",
+    "item.where-to-find.part.southwest": "southwest",
+    "item.where-to-find.part.south": "south",
+    "item.where-to-find.part.southeast": "southeast",
     "item.where-to-find.monster.any-in-mines": "Any mine monster",
     "item.where-to-find.monster.armored-bug": "Armored Bug",
     "item.where-to-find.monster.haunted-skull": "Haunted Skull",
@@ -464,6 +486,7 @@
     "item.where-to-find.digging": "Digging",
     "item.where-to-find.fishing": "Fishing",
     "item.where-to-find.attempt.cast": "per cast",
+    "item.where-to-find.attempt.fish": "per {{name}}", // e.g. "per Rainbow Trout"
     "item.where-to-find.attempt.dig": "per dig",
     "item.where-to-find.attempt.kill": "per kill",
     "item.where-to-find.attempt.geode": "per geode",
@@ -475,6 +498,17 @@
     "item.where-to-find.condition.no-rain": "without rain",
     "item.where-to-find.condition.weather": "in {{weathers}} weather", // e.g. "in Storm weather"
     "item.where-to-find.condition.special-order": "during the special order {{name}}",
+    "item.where-to-find.condition.not-special-order": "not during the special order {{name}}",
+    "item.where-to-find.condition.festival": "during the {{name}} ({{dates}})", // e.g. "during the Night Market (Winter 15 to 17)"
+    "item.where-to-find.condition.squid-fest": "during {{name}} ({{dates}})", // e.g. "during SquidFest (Winter 12 to 13)"
+    "item.where-to-find.condition.not-festival-day": "not on a festival day",
+    "item.where-to-find.condition.until-found": "until {{count}} are found this way",
+    "item.where-to-find.condition.before-henchman-leaves": "before you give the Henchman {{mayonnaise}}", // mayonnaise is the name for Void Mayonnaise
+    "item.where-to-find.condition.without-item": "while you carry no {{name}}",
+    "item.where-to-find.condition.snail-freed": "after you free Professor Snail",
+    "item.where-to-find.condition.dig-site-bridge-repaired": "after the Dig Site bridge is repaired",
+    "item.where-to-find.condition.secret-channel-watched": "after you watch the \"???\" channel on {{season}} 26",
+    "item.where-to-find.condition.secret-note-read": "after you read Secret Note #{{number}}",
     "item.where-to-find.condition.geodes-opened": "after you open {{count}} geodes",
     "item.where-to-find.condition.mine-floor-reached": "after mine floor {{floor}} is reached",
     "item.where-to-find.condition.season-or-late-previous": "in {{season}} or late {{previousSeason}}",
@@ -486,6 +520,7 @@
     "item.where-to-find.condition.all-lost-books-found": "after you find every Lost Book",
     "item.where-to-find.condition.fishing-level": "fishing level {{level}}",
     "item.where-to-find.condition.with-bait": "with {{name}}", // e.g. "with Magic Bait"
+    "item.where-to-find.condition.not-training-rod": "not with the Training Rod",
     "item.where-to-find.condition.magnifying-glass": "after you get the Magnifying Glass",
     "item.number-crafted.summary": "you made {{count}} of these",
     "item.internal-id.summary": "{{itemId}} (globally unique 'qualified ID': {{qualifiedItemId}})",

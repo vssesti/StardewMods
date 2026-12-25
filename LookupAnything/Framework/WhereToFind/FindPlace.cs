@@ -22,6 +22,7 @@ internal abstract record FindPlace
             IEnumerable<string> newNames = place switch
             {
                 NamedPlace named => [places.OfType<NamedPlace>().Where(p => p.Name == named.Name).OrderBy(p => p.Needs != null).First().GetText()],
+                FishingArea area => [area.GetText(places)],
                 MineFloors mine => floors.Where(p => p.Area == mine.Area).GroupBy(p => p.Version).OrderBy(p => p.Key).Select(group => MineFloors.GetText(group.ToArray())),
                 _ => throw new NotSupportedException($"Unknown place type '{place.GetType()}'.")
             };
@@ -80,6 +81,23 @@ internal record NamedPlace(string Name, string? Needs = null) : FindPlace
     {
         return this.Needs != null
             ? I18n.Item_WhereToFind_PlaceNeeds(place: this.Name, needs: this.Needs)
+            : this.Name;
+    }
+}
+
+/// <summary>A part of a location's water.</summary>
+/// <param name="Location">The display name of the location.</param>
+/// <param name="Name">The display name of the location and part.</param>
+/// <param name="AllNames">The names of every part of the location's water, or empty if this is one spot in it.</param>
+internal record FishingArea(string Location, string Name, IReadOnlyCollection<string> AllNames) : FindPlace
+{
+    /// <summary>Get the display text for this place.</summary>
+    /// <param name="places">The places which are listed together. If they include every part of the location, only the location is named.</param>
+    public string GetText(IEnumerable<FindPlace> places)
+    {
+        FishingArea[] areas = places.OfType<FishingArea>().Where(p => p.Location == this.Location).ToArray();
+        return areas.Any(area => area.AllNames.Count > 0 && area.AllNames.All(name => areas.Any(p => p.Name == name)))
+            ? this.Location
             : this.Name;
     }
 }

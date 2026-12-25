@@ -48,30 +48,28 @@ internal record FindRow(string[] Lines)
         return new FindRow(lines);
     }
 
-
-    /*********
-    ** Private methods
-    *********/
     /// <summary>Get a value to sort by, where a higher value is a better source.</summary>
     /// <param name="odds">The odds for the source.</param>
-    private static double GetRank(FindOdds odds)
+    public static double GetRank(FindOdds odds)
     {
         return odds switch
         {
             FindOdds.Certain => 2,
             FindOdds.Chance chance => Math.Round(chance.Value, 9), // ignore floating-point differences between equal odds
+            FindOdds.AlreadyCaught => -2,
             _ => -1
         };
     }
 
     /// <summary>Get the display text for everything after the source's name and place.</summary>
     /// <param name="source">The source to describe.</param>
-    private static string GetDetails(FindLine source)
+    public static string GetDetails(FindLine source)
     {
         string? odds = source.Odds switch
         {
             FindOdds.Certain certain => certain.Needs,
             FindOdds.Chance chance => FindRow.GetOdds(chance),
+            FindOdds.AlreadyCaught => I18n.Item_WhereToFind_AlreadyCaught(),
             FindOdds.Unknown unknown => I18n.Item_WhereToFind_UnknownOdds(attempt: unknown.Attempt),
             _ => throw new NotSupportedException($"Unknown odds type '{source.Odds.GetType()}'.")
         };
@@ -83,6 +81,10 @@ internal record FindRow(string[] Lines)
         );
     }
 
+
+    /*********
+    ** Private methods
+    *********/
     /// <summary>Get the display text for a chance.</summary>
     /// <param name="chance">The chance to describe.</param>
     private static string GetOdds(FindOdds.Chance chance)

@@ -33,4 +33,7 @@ internal abstract record FindOdds
     /// <summary>The source sometimes gives the item, but the odds can't be calculated.</summary>
     /// <param name="Attempt">The display text for one attempt, like "per kill".</param>
     internal sealed record Unknown(string Attempt) : FindOdds;
+
+    /// <summary>The source gives the item only once, and the player already got it.</summary>
+    internal sealed record AlreadyCaught : FindOdds;
 }

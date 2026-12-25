@@ -103,7 +103,7 @@ internal class MineFishingSourceTests
         RowData.Show("(O)168").Should().OnlyContain(line => line.EndsWith("per cast"), because: "trash is caught one at a time");
     }
 
-    /// <summary>Test that a rod which can't catch the item isn't used.</summary>
+    /// <summary>Test that a rod which can't catch the item isn't used, and that the row says so.</summary>
     [Test]
     public void Show_TrainingRod()
     {
@@ -111,7 +111,7 @@ internal class MineFishingSourceTests
         string[] withoutRod = RowData.Show("(O)156");
 
         MineFishingSourceTests.SetUp("training rod");
-        RowData.Show("(O)156").Should().Equal(withoutRod);
+        RowData.Show("(O)156").Should().Equal(withoutRod[0] + ", not with the Training Rod", withoutRod[1]);
         RowData.Show("(O)168").Should().Contain("Fishing, mine floors 20, 60 and 100: 17% per cast");
     }
 
@@ -162,7 +162,7 @@ internal class MineFishingSourceTests
             new SpawnFishData { Id = "storm", ItemId = "(O)132", IgnoreFishDataRequirements = true, Condition = "WEATHER Here Storm" },
             new SpawnFishData { Id = "main area", ItemId = "(O)136", IgnoreFishDataRequirements = true, FishAreaId = "Main" },
             new SpawnFishData { Id = "small area", ItemId = "(O)137", IgnoreFishDataRequirements = true, FishAreaId = "Corner" },
-            new SpawnFishData { Id = "other location", ItemId = "LOCATION_FISH ExampleLake BOBBER_X BOBBER_Y WATER_DEPTH", Chance = 0.2f }
+            new SpawnFishData { Id = "other location", ItemId = "LOCATION_FISH ExampleLake BOBBER_X BOBBER_Y WATER_DEPTH", Chance = 0.2f, IgnoreFishDataRequirements = true }
         ]);
         Game1.locationData["ExampleLake"] = new LocationData { Fish = [new SpawnFishData { Id = "pike", ItemId = "(O)144", IgnoreFishDataRequirements = true }] };
 
@@ -173,7 +173,7 @@ internal class MineFishingSourceTests
         this.GetFishingLines("(O)132").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast, in Storm weather"));
         this.GetFishingLines("(O)136").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast"));
         this.GetFishingLines("(O)137").Should().NotBeEmpty();
-        this.GetFishingLines("(O)144").Should().Equal("Fishing, mine floors 20 and 60: unknown odds per cast");
+        this.GetFishingLines("(O)144").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast") && !line.Contains("unknown"));
     }
 
 
