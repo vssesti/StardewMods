@@ -477,43 +477,7 @@ internal class DataParser
             bool isMineMonster = ArgUtility.GetBool(fields, Monster.index_isMineMonster);
 
             // drops
-            var drops = new List<ItemDropData>();
-            string[] dropFields = ArgUtility.SplitBySpace(ArgUtility.Get(fields, Monster.index_drops));
-            for (int i = 0; i < dropFields.Length; i += 2)
-            {
-                // get drop info
-                string itemId = ArgUtility.Get(dropFields, i);
-                float chance = ArgUtility.GetFloat(dropFields, i + 1);
-                int maxDrops = 1;
-
-                // if item ID is negative, game randomly drops 1-3
-                if (int.TryParse(itemId, out int id) && id < 0)
-                {
-                    itemId = (-id).ToString();
-                    maxDrops = 3;
-                }
-
-                // some item IDs have special meaning
-                if (itemId == Debris.copperDebris.ToString())
-                    itemId = SObject.copper.ToString();
-                else if (itemId == Debris.ironDebris.ToString())
-                    itemId = SObject.iron.ToString();
-                else if (itemId == Debris.coalDebris.ToString())
-                    itemId = SObject.coal.ToString();
-                else if (itemId == Debris.goldDebris.ToString())
-                    itemId = SObject.gold.ToString();
-                else if (itemId == Debris.coinsDebris.ToString())
-                    continue; // no drop
-                else if (itemId == Debris.iridiumDebris.ToString())
-                    itemId = SObject.iridium.ToString();
-                else if (itemId == Debris.woodDebris.ToString())
-                    itemId = SObject.wood.ToString();
-                else if (itemId == Debris.stoneDebris.ToString())
-                    itemId = SObject.stone.ToString();
-
-                // add drop
-                drops.Add(new ItemDropData(itemId, 1, maxDrops, chance));
-            }
+            List<ItemDropData> drops = [.. DataParser.GetMonsterDrops(ArgUtility.Get(fields, Monster.index_drops))];
             if (isMineMonster && Game1.player.timesReachedMineBottom >= 1)
             {
                 drops.Add(new ItemDropData(SObject.diamondIndex.ToString(), 1, 1, 0.008f));
@@ -534,6 +498,48 @@ internal class DataParser
                 IsMineMonster: isMineMonster,
                 Drops: drops.ToArray()
             );
+        }
+    }
+
+    /// <summary>Parse the drops field from a monster's data.</summary>
+    /// <param name="rawDrops">The raw field value.</param>
+    public static IEnumerable<ItemDropData> GetMonsterDrops(string? rawDrops)
+    {
+        string[] dropFields = ArgUtility.SplitBySpace(rawDrops);
+        for (int i = 0; i < dropFields.Length; i += 2)
+        {
+            // get drop info
+            string itemId = ArgUtility.Get(dropFields, i);
+            float chance = ArgUtility.GetFloat(dropFields, i + 1);
+            int maxDrops = 1;
+
+            // if item ID is negative, game randomly drops 1-3
+            if (int.TryParse(itemId, out int id) && id < 0)
+            {
+                itemId = (-id).ToString();
+                maxDrops = 3;
+            }
+
+            // some item IDs have special meaning
+            if (itemId == Debris.copperDebris.ToString())
+                itemId = SObject.copper.ToString();
+            else if (itemId == Debris.ironDebris.ToString())
+                itemId = SObject.iron.ToString();
+            else if (itemId == Debris.coalDebris.ToString())
+                itemId = SObject.coal.ToString();
+            else if (itemId == Debris.goldDebris.ToString())
+                itemId = SObject.gold.ToString();
+            else if (itemId == Debris.coinsDebris.ToString())
+                continue; // no drop
+            else if (itemId == Debris.iridiumDebris.ToString())
+                itemId = SObject.iridium.ToString();
+            else if (itemId == Debris.woodDebris.ToString())
+                itemId = SObject.wood.ToString();
+            else if (itemId == Debris.stoneDebris.ToString())
+                itemId = SObject.stone.ToString();
+
+            // add drop
+            yield return new ItemDropData(itemId, 1, maxDrops, chance);
         }
     }
 

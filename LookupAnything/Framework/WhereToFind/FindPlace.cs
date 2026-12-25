@@ -94,6 +94,9 @@ internal enum MineArea
     /// <summary>The slime floors in the mines.</summary>
     SlimeFloors,
 
+    /// <summary>The quarry floors in the mines, which aren't listed by number.</summary>
+    QuarryFloors,
+
     /// <summary>The Skull Cavern, whose floors are counted from 1.</summary>
     SkullCavern
 }
@@ -144,7 +147,9 @@ internal record MineFloors(MineArea Area, int From, int? To, bool IsDangerous = 
 
         // get text
         string text;
-        if (area == MineArea.SkullCavern && ranges.Length == 1 && to is null)
+        if (area == MineArea.QuarryFloors)
+            text = I18n.Item_WhereToFind_Place_QuarryFloors();
+        else if (area == MineArea.SkullCavern && ranges.Length == 1 && to is null)
         {
             text = from > 1
                 ? I18n.Item_WhereToFind_Place_SkullCavernFrom(floor: from)

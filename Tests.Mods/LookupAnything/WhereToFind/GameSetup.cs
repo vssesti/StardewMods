@@ -140,6 +140,9 @@ internal class GameSetup
     /// <summary>Loads the game's content without graphics, so textures are empty objects.</summary>
     private class TestContent : LocalizedContentManager
     {
+        /// <summary>The empty texture to use for every texture.</summary>
+        private static readonly Texture2D EmptyTexture = TestContent.CreateTexture();
+
         /// <summary>The loaded assets.</summary>
         private readonly Dictionary<string, object> Cache = [];
 
@@ -154,7 +157,7 @@ internal class GameSetup
         public override T Load<T>(string assetName, LanguageCode language)
         {
             if (typeof(T) == typeof(Texture2D))
-                return (T)(object)TestContent.CreateTexture();
+                return (T)(object)TestContent.EmptyTexture;
             if (assetName.StartsWith("Maps", StringComparison.OrdinalIgnoreCase))
                 return base.ReadAsset<T>(assetName, null);
 

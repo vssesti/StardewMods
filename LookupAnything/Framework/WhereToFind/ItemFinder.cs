@@ -64,6 +64,9 @@ internal class ItemFinder
     /// <param name="reader">Reads sources, and skips the ones which can't be read.</param>
     private static IItemSource[] GetSources(SourceReader reader)
     {
-        return [];
+        return [
+            new GeodeSource(reader),
+            new MonsterSource(reader)
+        ];
     }
 }
