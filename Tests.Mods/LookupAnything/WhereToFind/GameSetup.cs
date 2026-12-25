@@ -96,6 +96,7 @@ internal class GameSetup
         Game1.characterData = DataLoader.Characters(content);
         CraftingRecipe.craftingRecipes = DataLoader.CraftingRecipes(content);
         CraftingRecipe.cookingRecipes = DataLoader.CookingRecipes(content);
+        ItemRegistry.ResetCache();
     }
 
     /// <summary>Start again with a new player and world.</summary>

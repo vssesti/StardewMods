@@ -94,7 +94,7 @@ internal class GeodeSourceTests
         Game1.player.deepestMineLevel = 10;
 
         RowData.Show("(O)74").Should().Contain("Omni Geode: 0.4% (1 in 250) per geode, after you open 16 geodes");
-        RowData.Show("(O)384").Should().Contain("Frozen Geode: 6.3% (1 in 16) per geode, 1 to 20, after you reach mine floor 76");
+        RowData.Show("(O)384").Should().Contain("Frozen Geode: 6.3% (1 in 16) per geode, 1 to 20, after mine floor 76 is reached");
         RowData.Show("(O)890").Should().Contain(line => line.StartsWith("Geode: 10% per geode, 1 to 5, during the special order \""));
         RowData.Show("(H)75").Should().Contain("Golden Coconut: 5.0% (1 in 20) per coconut, once");
 

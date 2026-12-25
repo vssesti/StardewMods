@@ -66,32 +66,29 @@ internal static class RowData
         Game1.player.team.specialOrders.Add(order);
     }
 
+}
 
-    /*********
-    ** Private types
-    *********/
-    /// <summary>A monitor which collects messages, or throws an error if they aren't expected.</summary>
-    private class TestMonitor : IMonitor
+/// <summary>A monitor which collects messages, or throws an error if they aren't expected.</summary>
+internal class TestMonitor : IMonitor
+{
+    /// <summary>The logged messages.</summary>
+    private readonly List<string>? Messages;
+
+    public TestMonitor(List<string>? messages)
     {
-        /// <summary>The logged messages.</summary>
-        private readonly List<string>? Messages;
-
-        public TestMonitor(List<string>? messages)
-        {
-            this.Messages = messages;
-        }
-
-        public bool IsVerbose => false;
-
-        public void Log(string message, LogLevel level = LogLevel.Trace)
-        {
-            if (this.Messages is null)
-                throw new InvalidOperationException($"Unexpected log message: {message}");
-            this.Messages.Add(message);
-        }
-
-        public void LogOnce(string message, LogLevel level = LogLevel.Trace) => this.Log(message, level);
-        public void VerboseLog(string message) { }
-        public void VerboseLog(ref StardewModdingAPI.Framework.Logging.VerboseLogStringHandler message) { }
+        this.Messages = messages;
     }
+
+    public bool IsVerbose => false;
+
+    public void Log(string message, LogLevel level = LogLevel.Trace)
+    {
+        if (this.Messages is null)
+            throw new InvalidOperationException($"Unexpected log message: {message}");
+        this.Messages.Add(message);
+    }
+
+    public void LogOnce(string message, LogLevel level = LogLevel.Trace) => this.Log(message, level);
+    public void VerboseLog(string message) { }
+    public void VerboseLog(ref StardewModdingAPI.Framework.Logging.VerboseLogStringHandler message) { }
 }

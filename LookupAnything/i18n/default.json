@@ -474,7 +474,7 @@
     "item.where-to-find.condition.no-rain": "without rain",
     "item.where-to-find.condition.special-order": "during the special order {{name}}",
     "item.where-to-find.condition.geodes-opened": "after you open {{count}} geodes",
-    "item.where-to-find.condition.mine-floor-reached": "after you reach mine floor {{floor}}",
+    "item.where-to-find.condition.mine-floor-reached": "after mine floor {{floor}} is reached",
     "item.where-to-find.condition.season-or-late-previous": "in {{season}} or late {{previousSeason}}",
     "item.where-to-find.condition.combat-level": "combat level {{level}}",
     "item.where-to-find.condition.night-monsters": "after you use the Dark Shrine of Night Terrors",
