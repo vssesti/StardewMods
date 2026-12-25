@@ -33,6 +33,9 @@ internal class MineFishingSource : IItemSource
     /// <summary>Reads sources, and skips the ones which can't be read.</summary>
     private readonly SourceReader Reader;
 
+    /// <summary>An empty mine floor with which to check conditions in the fish data.</summary>
+    private readonly Lazy<GameLocation> Mine = new(() => new MineShaft(MineFishingSource.Floors[0].Floor));
+
 
     /*********
     ** Public methods
@@ -51,7 +54,7 @@ internal class MineFishingSource : IItemSource
         if (!showUncaughtFish && ItemRegistry.GetData(itemId)?.ObjectType == "Fish" && !Game1.player.fishCaught.ContainsKey(itemId))
             yield break;
 
-        LocationCatches catches = new("UndergroundMine", this.Reader);
+        LocationCatches catches = new("UndergroundMine", this.Mine.Value, this.Reader);
         FishingSetup current = FishingSetup.FromPlayer(Game1.player);
         foreach (SpecialFish floor in MineFishingSource.Floors)
         {
@@ -111,7 +114,7 @@ internal class MineFishingSource : IItemSource
                     Conditions: [
                         .. MineFishingSource.GetMomentText(odds.Select(p => p.Moment).ToArray(), moments),
                         .. conditions.Where(p => p.ShowAlways || (!p.IsMet && assumeFor != null)).Select(p => p.Text),
-                        .. setup.Condition != null ? new[] { setup.Condition } : []
+                        .. setup.Needs
                     ]
                 );
             }

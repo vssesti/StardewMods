@@ -47,11 +47,11 @@ internal class GameOdds
     /// <summary>Check that the row shows the same items, odds, and amounts.</summary>
     /// <param name="source">A name for the source in the test output.</param>
     /// <param name="lines">The lines for this source which are available now, by item ID.</param>
-    /// <remarks>Odds agree if they're within 0.5 percentage points, or within 10% of the value for odds below 5%. Odds which are too rare to measure that precisely are only checked for a difference that can't be random, and reported separately.</remarks>
+    /// <remarks>Odds agree if they're within 0.5 percentage points, or within 10% of the value for odds below 5%. If there aren't enough attempts to measure that precisely, the odds are only checked for a difference that can't be random, and reported separately. Set the <c>WHERE_TO_FIND_EFFORT</c> environment variable to a higher number for more attempts.</remarks>
     public void ShouldMatch(string source, IReadOnlyDictionary<string, FindLine> lines)
     {
         int agree = 0;
-        int rare = 0;
+        int imprecise = 0;
         List<string> errors = [];
         StringBuilder details = new();
 
@@ -84,8 +84,8 @@ internal class GameOdds
             }
             else if (!isMeasurable && Math.Abs(shown - measured) <= Math.Max(4.5 * noise, 2.5 / this.Attempts))
             {
-                rare++;
-                result = "consistent, but too rare to measure precisely";
+                imprecise++;
+                result = "consistent, but not measured precisely";
             }
             else
             {
@@ -102,10 +102,10 @@ internal class GameOdds
         }
 
         GameOdds.Report(details.ToString());
-        GameOdds.Report($"TOTAL\t{source}\t{agree} agree\t{rare} too rare to measure\t{errors.Count} different\n");
+        GameOdds.Report($"TOTAL\t{source}\t{agree} agree\t{imprecise} not measured precisely\t{errors.Count} different\n");
         if (errors.Count > 0)
             Assert.Fail($"{source}:\n- {string.Join("\n- ", errors)}");
-        Assert.That(agree + rare, Is.GreaterThan(0), $"{source}: no odds were compared");
+        Assert.That(agree + imprecise, Is.GreaterThan(0), $"{source}: no odds were compared");
     }
 
 

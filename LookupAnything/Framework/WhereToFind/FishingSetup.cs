@@ -6,8 +6,8 @@ namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 /// <summary>Everything about the player and rod which affects fishing odds.</summary>
 /// <param name="FishingLevel">The fishing level, including buffs.</param>
 /// <param name="Depth">The distance between the bobber and the nearest land.</param>
-/// <param name="Condition">The display text for what the player needs for this setup, if it isn't what they have now.</param>
-internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth, string? Condition = null)
+/// <param name="Needs">The display text for each thing the player needs for this setup which they don't have now.</param>
+internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth, params string[] Needs)
 {
     /*********
     ** Fields
@@ -77,7 +77,7 @@ internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth
     /// <summary>Get this setup with a rod that has no bait or tackle.</summary>
     public FishingSetup WithPlainRod()
     {
-        return new FishingSetup(this.FishingLevel, this.Depth, this.Condition);
+        return new FishingSetup(this.FishingLevel, this.Depth, this.Needs);
     }
 
     /// <summary>Get this setup with a rod that only has Magic Bait.</summary>
@@ -86,7 +86,7 @@ internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth
         return this.WithPlainRod() with
         {
             BaitId = FishingSetup.MagicBaitId,
-            Condition = I18n.Item_WhereToFind_Condition_WithBait(name: ItemRegistry.GetDataOrErrorItem(FishingSetup.MagicBaitId).DisplayName)
+            Needs = [.. this.Needs, I18n.Item_WhereToFind_Condition_WithBait(name: ItemRegistry.GetDataOrErrorItem(FishingSetup.MagicBaitId).DisplayName)]
         };
     }
 }

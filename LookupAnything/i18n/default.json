@@ -431,6 +431,7 @@
     "item.where-to-find.unknown-odds": "unknown odds {{attempt}}",
     "item.where-to-find.amount-or-more": "{{count}} or more",
     "item.where-to-find.place.dangerous": "dangerous {{place}}", // e.g. "dangerous mine floors 81 to 119"
+    "item.where-to-find.place.normal": "normal {{place}}", // only used while the mines are dangerous, e.g. "normal mine floors 51 to 79"
     "item.where-to-find.place.mine-floor": "mine floor {{floor}}",
     "item.where-to-find.place.mine-floors": "mine floors {{floors}}", // e.g. "mine floors 20 and 60" or "mine floors 51 to 79"
     "item.where-to-find.place.slime-floors": "mine slime floors {{floors}}",
@@ -445,8 +446,8 @@
     "item.where-to-find.place.farm-at-night": "farm at night",
     "item.where-to-find.place.wilderness-farm-at-night": "wilderness farm at night",
     "item.where-to-find.place.pig-truffles": "0.2% of the truffles that pigs dig up",
-    "item.where-to-find.place.woods-green-slimes": "Secret Woods in spring, summer or fall",
-    "item.where-to-find.place.woods-frost-jellies": "Secret Woods in fall or winter",
+    "item.where-to-find.place.woods-green-slimes": "Secret Woods (spring, summer or fall)",
+    "item.where-to-find.place.woods-frost-jellies": "Secret Woods (fall or winter)",
     "item.where-to-find.place.obelisk": "beside an Obelisk (very rare)", // the craftable, not the farm building
     "item.where-to-find.place.island-slime-area": "hidden slime area on Ginger Island",
     "item.where-to-find.place.volcano": "Volcano Dungeon",
@@ -472,6 +473,7 @@
     "item.where-to-find.condition.seasons": "in {{seasons}}", // e.g. "in Spring, Summer or Fall"
     "item.where-to-find.condition.rain": "in rain",
     "item.where-to-find.condition.no-rain": "without rain",
+    "item.where-to-find.condition.weather": "in {{weathers}} weather", // e.g. "in Storm weather"
     "item.where-to-find.condition.special-order": "during the special order {{name}}",
     "item.where-to-find.condition.geodes-opened": "after you open {{count}} geodes",
     "item.where-to-find.condition.mine-floor-reached": "after mine floor {{floor}} is reached",

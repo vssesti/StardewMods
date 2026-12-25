@@ -145,10 +145,13 @@ internal class FindRowTests
     [Test]
     public void Places_Dangerous()
     {
-        this.Places(new MineFloors(MineArea.Mines, 41, 49, IsDangerous: true)).Should().Be("dangerous mine floors 41 to 49");
-        this.Places(this.Floors(41, 79), new MineFloors(MineArea.Mines, 41, 69, IsDangerous: true)).Should().Be("mine floors 41 to 79");
-        this.Places(this.Floors(11, 29), new MineFloors(MineArea.Mines, 41, 49, IsDangerous: true)).Should().Be("mine floors 11 to 29 or dangerous mine floors 41 to 49");
-        this.Places(new MineFloors(MineArea.SkullCavern, 1, null, IsDangerous: true)).Should().Be("dangerous Skull Cavern");
+        this.Places(new MineFloors(MineArea.Mines, 41, 49, MineVersion.Dangerous)).Should().Be("dangerous mine floors 41 to 49");
+        this.Places(this.Floors(41, 79), new MineFloors(MineArea.Mines, 41, 69, MineVersion.Dangerous)).Should().Be("mine floors 41 to 79");
+        this.Places(this.Floors(11, 29), new MineFloors(MineArea.Mines, 41, 49, MineVersion.Dangerous)).Should().Be("mine floors 11 to 29 or dangerous mine floors 41 to 49");
+        this.Places(new MineFloors(MineArea.SkullCavern, 1, null, MineVersion.Dangerous)).Should().Be("dangerous Skull Cavern");
+        this.Places(new MineFloors(MineArea.Mines, 51, 79, MineVersion.Normal)).Should().Be("normal mine floors 51 to 79");
+        this.Places(new MineFloors(MineArea.Mines, 81, 119, MineVersion.Normal), new MineFloors(MineArea.Mines, 81, 119, MineVersion.Dangerous)).Should().Be("mine floors 81 to 119");
+        this.Places(new MineFloors(MineArea.Mines, 41, 79, MineVersion.Normal), new MineFloors(MineArea.Mines, 41, 49, MineVersion.Dangerous)).Should().Be("normal mine floors 41 to 79 or dangerous mine floors 41 to 49");
     }
 
     /// <summary>Test that a place names what it still needs, and that the lowest requirement is shown.</summary>

@@ -47,18 +47,18 @@ internal static class MonsterHabitats
         yield return new("Green Slime", new NamedPlace(I18n.Item_WhereToFind_Place_WoodsGreenSlimes()), () => SlimeDrops("680", hatchesEgg: true));
         yield return new("Green Slime", farm, () => SlimeDrops("680", hatchesEgg: true)) { MaxCombatLevel = 3 };
 
-        yield return new("Frost Jelly", Mines(41, 79), FrostJellyDrops) { SpecialItemShare = SpecialSlimeShare };
+        yield return new("Frost Jelly", NormalMines(41, 79), FrostJellyDrops) { SpecialItemShare = SpecialSlimeShare };
         yield return new("Frost Jelly", DangerousMines(41, 49), () => SlimeDrops("413", hatchesEgg: true)) { SpecialItemShare = SpecialSlimeShare };
         yield return new("Frost Jelly", new NamedPlace(I18n.Item_WhereToFind_Place_WoodsFrostJellies()), FrostJellyDrops);
         yield return new("Frost Jelly", farm, FrostJellyDrops) { MinCombatLevel = 4, MaxCombatLevel = 7 };
 
-        yield return new("Sludge", Mines(81, 119), RedSludgeDrops);
+        yield return new("Sludge", NormalMines(81, 119), RedSludgeDrops);
         yield return new("Sludge", DangerousMines(81, 119), () => SlimeDrops("437"));
-        yield return new("Sludge", SkullCavern(), () => PurpleSludgeDrops(8 / 41d * (27 / 41d))); // red 151-158 of 118-158, green 23-49 of 23-63
+        yield return new("Sludge", NormalSkullCavern(), () => PurpleSludgeDrops(8 / 41d * (27 / 41d))); // red 151-158 of 118-158, green 23-49 of 23-63
         yield return new("Sludge", DangerousSkullCavern(), () => PurpleSludgeDrops(29 / 60d)); // red 151-179 of 120-179
         yield return new("Sludge", quarryMine, () => QuarrySludgeDrops(BrownShareInQuarryMine, isDangerous: false));
-        yield return new("Sludge", QuarryFloors(), () => QuarrySludgeDrops(BrownShareOnQuarryFloors, isDangerous: false));
-        yield return new("Sludge", QuarryFloors() with { IsDangerous = true }, () => QuarrySludgeDrops(BrownShareOnQuarryFloors, isDangerous: true));
+        yield return new("Sludge", QuarryFloors() with { Version = GetNormalVersion() }, () => QuarrySludgeDrops(BrownShareOnQuarryFloors, isDangerous: false));
+        yield return new("Sludge", QuarryFloors() with { Version = MineVersion.Dangerous }, () => QuarrySludgeDrops(BrownShareOnQuarryFloors, isDangerous: true));
         yield return new("Sludge", farm, RedSludgeDrops) { MinCombatLevel = 8, MaxCombatLevel = 9 };
         yield return new("Sludge", farm, () => PurpleSludgeDrops(8 / 41d * (27 / 41d))) { MinCombatLevel = 10 };
         yield return new("Sludge", hiddenIslandArea, HiddenSludgeDrops) { ClearsDataDrops = true };
@@ -70,7 +70,7 @@ internal static class MonsterHabitats
         yield return new("Big Slime", SlimeFloors(6, 29), () => BigSlimeDrops(hasCake: false, isDangerous: false));
         yield return new("Big Slime", SlimeFloors(46, 69), () => BigSlimeDrops(hasCake: true, isDangerous: false));
         yield return new("Big Slime", SlimeFloors(86, 109), () => BigSlimeDrops(hasCake: true, isDangerous: false));
-        yield return new("Big Slime", SkullCavern(), () => BigSlimeDrops(hasCake: true, isDangerous: false));
+        yield return new("Big Slime", NormalSkullCavern(), () => BigSlimeDrops(hasCake: true, isDangerous: false));
         yield return new("Big Slime", DangerousSkullCavern(), () => BigSlimeDrops(hasCake: true, isDangerous: true));
 
         yield return new("Prismatic Slime", new NamedPlace(I18n.Item_WhereToFind_Place_PrismaticSlimes()), () => [new("876", 1, MonsterRollTime.Killed, SpawnConditions.DuringSpecialOrder("Wizard2"))]) { DisplayName = I18n.Item_WhereToFind_Monster_PrismaticSlime(), ClearsDataDrops = true };
@@ -86,10 +86,10 @@ internal static class MonsterHabitats
         yield return new("Stick Bug", DangerousMines(41, 69), StickBugDrops) { DisplayName = I18n.Item_WhereToFind_Monster_StickBug(), ClearsDataDrops = true };
         yield return new("Duggy", Mines(2, 29));
         yield return new("Magma Duggy", volcano);
-        yield return new("Grub", Mines(15, 29));
+        yield return new("Grub", NormalMines(15, 29));
         yield return new("Grub", DangerousMines(41, 49));
         yield return new("Grub", bugLair, () => [new("456", 0.1, MonsterRollTime.Created)]);
-        yield return new("Fly", Mines(11, 29));
+        yield return new("Fly", NormalMines(11, 29));
         yield return new("Fly", DangerousMines(41, 49));
         yield return new("Fly", bugLair);
         yield return new("Fly", new NamedPlace(I18n.Item_WhereToFind_Place_SkullCavernPrehistoric()));
@@ -119,7 +119,7 @@ internal static class MonsterHabitats
         yield return new("Iridium Golem", farm with { Name = I18n.Item_WhereToFind_Place_WildernessFarmAtNight() }, IridiumGolemDrops) { DisplayName = I18n.Item_WhereToFind_Monster_IridiumGolem(), MinCombatLevel = 9 };
 
         // ghosts and undead
-        yield return new("Ghost", Mines(51, 79), GhostDrops);
+        yield return new("Ghost", NormalMines(51, 79), GhostDrops);
         yield return new("Putrid Ghost", DangerousMines(51, 69), GhostDrops);
         yield return new("Carbon Ghost", DangerousMines(31, 39), GhostDrops);
         yield return new("Carbon Ghost", SkullCavern(), GhostDrops);
@@ -143,7 +143,7 @@ internal static class MonsterHabitats
         yield return new("Hot Head", volcano, HardHatDrops);
         yield return new("Lava Lurk", volcano);
         yield return new("Dwarvish Sentry", new NamedPlace(I18n.Item_WhereToFind_Place_VolcanoCrates()));
-        yield return new("Serpent", SkullCavern(), AncientFruitDrops);
+        yield return new("Serpent", NormalSkullCavern(), AncientFruitDrops);
         yield return new("Serpent", farm, AncientFruitDrops) { MinCombatLevel = 10 };
         yield return new("Royal Serpent", DangerousSkullCavern(), AncientFruitDrops);
         yield return new("Pepper Rex", SkullCavern(6), PepperRexDrops);
@@ -162,16 +162,22 @@ internal static class MonsterHabitats
         return new(MineArea.Mines, from, to);
     }
 
+    /// <summary>Get a range of mine floors, only in the normal mines.</summary>
+    private static MineFloors NormalMines(int from, int to)
+    {
+        return new(MineArea.Mines, from, to, GetNormalVersion());
+    }
+
     /// <summary>Get a range of dangerous mine floors.</summary>
     private static MineFloors DangerousMines(int from, int to)
     {
-        return new(MineArea.Mines, from, to, IsDangerous: true);
+        return new(MineArea.Mines, from, to, MineVersion.Dangerous);
     }
 
-    /// <summary>Get a range of slime floors in the mines.</summary>
+    /// <summary>Get a range of slime floors in the normal mines.</summary>
     private static MineFloors SlimeFloors(int from, int to)
     {
-        return new(MineArea.SlimeFloors, from, to);
+        return new(MineArea.SlimeFloors, from, to, GetNormalVersion());
     }
 
     /// <summary>Get the quarry floors in the mines.</summary>
@@ -186,10 +192,24 @@ internal static class MonsterHabitats
         return new(MineArea.SkullCavern, from, null);
     }
 
+    /// <summary>Get all floors in the normal Skull Cavern.</summary>
+    private static MineFloors NormalSkullCavern()
+    {
+        return new(MineArea.SkullCavern, 1, null, Game1.netWorldState.Value.SkullCavesDifficulty > 0 ? MineVersion.Normal : MineVersion.Any);
+    }
+
     /// <summary>Get all dangerous Skull Cavern floors.</summary>
     private static MineFloors DangerousSkullCavern()
     {
-        return new(MineArea.SkullCavern, 1, null, IsDangerous: true);
+        return new(MineArea.SkullCavern, 1, null, MineVersion.Dangerous);
+    }
+
+    /// <summary>Get the version for a source which only appears in the normal mines, which is only worth mentioning if the mines are dangerous now.</summary>
+    private static MineVersion GetNormalVersion()
+    {
+        return Game1.netWorldState.Value.MinesDifficulty > 0
+            ? MineVersion.Normal
+            : MineVersion.Any;
     }
 
     /****
@@ -314,7 +334,9 @@ internal static class MonsterHabitats
     /// <summary>Get the drops for any ghost.</summary>
     private static IEnumerable<MonsterRoll> GhostDrops()
     {
-        yield return new("875", 0.095, MonsterRollTime.Killed, SpawnConditions.DuringSpecialOrder("Wizard") with { IsPossible = !Game1.MasterPlayer.hasOrWillReceiveMail("ectoplasmDrop") });
+        bool isFound = Game1.MasterPlayer.hasOrWillReceiveMail("ectoplasmDrop");
+        SourceCondition order = SpawnConditions.DuringSpecialOrder("Wizard");
+        yield return new("875", 0.095, MonsterRollTime.Killed, order with { IsMet = order.IsMet && !isFound, IsPossible = !isFound });
     }
 
     /// <summary>Get the drops for a Mummy or serpent.</summary>

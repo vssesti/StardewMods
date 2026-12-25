@@ -62,11 +62,12 @@ internal class GeodeSourceTests
     {
         GeodeSourceTests.AddGeode("Example.Mod_Geode", defaultItems: true,
             new ObjectGeodeDropData { Id = "late", ItemId = "(O)74", Chance = 0.5, Precedence = 10, MinStack = 2, MaxStack = 4 },
-            new ObjectGeodeDropData { Id = "random", RandomItemId = ["(O)60", "(O)62", "(O)60"], Chance = 0.4, Condition = "RANDOM 0.5" },
+            new ObjectGeodeDropData { Id = "random", RandomItemId = ["(O)60", "(O)62", "(O)60"], Chance = 0.4, Condition = "RANDOM 0.5 @addDailyLuck" },
             new ObjectGeodeDropData { Id = "query", ItemId = "RANDOM_ITEMS (H)", Chance = 0.3, Precedence = 5 },
             new ObjectGeodeDropData { Id = "unavailable", ItemId = "(O)72", Condition = "SEASON Winter" }
         );
         Game1.player.deepestMineLevel = 120;
+        Game1.player.team.sharedDailyLuck.Value = 0.1;
 
         this.AssertMatchesGame("Example.Mod_Geode");
     }
@@ -77,13 +78,17 @@ internal class GeodeSourceTests
     {
         GeodeSourceTests.AddGeode("Example.Mod_Geode", defaultItems: false,
             new ObjectGeodeDropData { Id = "season", ItemId = "(O)72", Chance = 0.2, Condition = "SEASON Winter" },
+            new ObjectGeodeDropData { Id = "time", ItemId = "(O)60", Chance = 0.1, Condition = "TIME 600 1200" },
+            new ObjectGeodeDropData { Id = "weather", ItemId = "(O)62", Chance = 0.1, Condition = "WEATHER Here Snow" },
             new ObjectGeodeDropData { Id = "dish", ItemId = "LOST_BOOK_OR_ITEM (O)770", Chance = 0.5 },
             new ObjectGeodeDropData { Id = "all", ItemId = "(O)348", Chance = 1 }
         );
 
         RowData.Show("(O)72").Should().Contain("Example Geode: 20% per geode, in Winter");
         RowData.Show("(O)102").Should().Contain("Example Geode: unknown odds per geode");
-        RowData.Show("(O)348").Should().Contain("Example Geode: 50% per geode");
+        RowData.Show("(O)60").Should().Contain("Example Geode: 10% per geode, 6:00 am to 12:10 pm");
+        RowData.Show("(O)62").Should().Contain("Example Geode: 9.0% (1 in 11) per geode, in Snow weather");
+        RowData.Show("(O)348").Should().Contain("Example Geode: 45% per geode");
     }
 
     /// <summary>Test the amounts and conditions of the game's geodes.</summary>

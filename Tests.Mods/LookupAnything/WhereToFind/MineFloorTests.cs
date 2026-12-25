@@ -39,6 +39,9 @@ internal class MineFloorTests
         Game1.random = new Random(group);
         Game1.player.mailReceived.Add("ccCraftsRoom");
         Game1.player.mailReceived.Add("VisitedQuarryMine");
+
+        Game1.netWorldState.Value.MinesDifficulty = 1; // mark the monsters which only appear in the normal version
+        Game1.netWorldState.Value.SkullCavesDifficulty = 1;
         MonsterHabitat[] habitats = MonsterHabitats.GetAll().ToArray();
 
         // read real floors
@@ -64,7 +67,7 @@ internal class MineFloorTests
                     {
                         (MineArea area, int floor) = MineFloorTests.GetPlace(mine, name);
                         found.Add((name, area, floor, isDangerous));
-                        if (!MineFloorTests.IsKnownException(mine, name, isDangerous) && !habitats.Any(p => p.Monster == name && p.Place is MineFloors range && range.Covers(new MineFloors(area, floor, floor, isDangerous))))
+                        if (!MineFloorTests.IsKnownException(mine, name, isDangerous) && !habitats.Any(p => p.Monster == name && p.Place is MineFloors range && range.Covers(new MineFloors(area, floor, floor, isDangerous ? MineVersion.Dangerous : MineVersion.Normal))))
                             errors.Add($"{name} appears on {(isDangerous ? "dangerous " : "")}{area} floor {floor}, but the mod doesn't list it there.");
                     }
 
@@ -96,15 +99,25 @@ internal class MineFloorTests
             if (habitat.Place is not MineFloors { Area: not MineArea.QuarryFloors } range || habitat.Monster == "Prismatic Slime")
                 continue;
 
+            int offset = range.Area == MineArea.SkullCavern ? MineFloor.SkullCavernOffset : 0;
+            string monster = habitat.Monster == "Fly" && range.Version == MineVersion.Dangerous ? "Grub" : habitat.Monster; // grubs turn into flies
+
+            // on the first and last floor
+            bool isDangerous = range.Version == MineVersion.Dangerous; // a range for both versions is shown for the normal mines
             foreach (int floor in new[] { range.From, range.To ?? range.From })
             {
-                int level = range.Area == MineArea.SkullCavern ? floor + MineFloor.SkullCavernOffset : floor;
-                bool isTested = levels.Contains(level);
-                string monster = habitat.Monster == "Fly" && range.IsDangerous ? "Grub" : habitat.Monster; // grubs turn into flies
-                bool isFound = found.Any(p => p.Monster == monster && p.Area == range.Area && p.Floor == floor && (p.IsDangerous || !range.IsDangerous));
-                if (isTested && !isFound && !MineFloorTests.HasMonsterOnRareDays(level, range.IsDangerous, monster))
+                if (
+                    levels.Contains(floor + offset)
+                    && !found.Contains((monster, range.Area, floor, isDangerous))
+                    && !MineFloorTests.HasMonsterOnRareDays(floor + offset, isDangerous, monster)
+                )
                     errors.Add($"{habitat.Monster} never appears on {range}, floor {floor}, but the mod lists it as the first or last floor.");
             }
+
+            // in both versions
+            bool hasTestedFloor = levels.Any(level => !MineFloorTests.HasNoMonsters(level, isDangerous: false) && level - offset >= range.From && level - offset <= (range.To ?? int.MaxValue));
+            if (range.Version == MineVersion.Any && hasTestedFloor && !found.Any(p => p.Monster == monster && p.Area == range.Area && p.IsDangerous && p.Floor >= range.From && p.Floor <= (range.To ?? int.MaxValue)))
+                errors.Add($"{habitat.Monster} never appears on dangerous {range}, but the mod lists it for both versions.");
         }
 
         found.Should().NotBeEmpty();

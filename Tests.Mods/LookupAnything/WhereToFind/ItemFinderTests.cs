@@ -90,6 +90,20 @@ internal class ItemFinderTests
         RowData.Show("(O)74").Should().Contain("Any mine monster, after mine floor 120 is reached: 0.1% (1 in 2,000) per kill");
     }
 
+    /// <summary>Test that sources which only exist in the normal mines say so while the mines are dangerous.</summary>
+    [Test]
+    public void Show_DangerousMines()
+    {
+        Game1.netWorldState.Value.MinesDifficulty = 1;
+        RowData.Show("(O)156").Should().Contain("Ghost, normal mine floors 51 to 79: 8.0% (1 in 13) per kill");
+        RowData.Show("(O)72").Should().Contain("Any mine monster, after mine floor 120 is reached: up to 0.1% (1 in 1,000) per kill");
+        RowData.Show("(O)386").Should().Contain("Sludge, Skull Cavern or farm at night: 11% per kill, 1 or more", because: "Skull Cavern isn't dangerous");
+
+        Game1.netWorldState.Value.SkullCavesDifficulty = 1;
+        RowData.Show("(O)72").Should().Contain("Any mine monster, after mine floor 120 is reached: 0.1% (1 in 1,000) per kill");
+        RowData.Show("(O)386").Should().Contain("Sludge, normal Skull Cavern or farm at night: 11% per kill, 1 or more");
+    }
+
     /// <summary>Test that a line names what the player still needs, and shows the odds for when they have it.</summary>
     [Test]
     public void Show_Needs()
@@ -111,8 +125,10 @@ internal class ItemFinderTests
         // no longer available
         Game1.player.combatLevel.Value = 10;
         RowData.Show("(O)680").Should().NotContain(line => line.Contains("farm at night"));
+        RowData.StartSpecialOrder("Wizard");
+        RowData.Show("(O)875").Should().NotBeEmpty().And.NotContain(line => line.Contains("special order"));
         Game1.MasterPlayer.mailReceived.Add("ectoplasmDrop");
-        RowData.Show("(O)875").Should().BeEmpty();
+        RowData.Show("(O)875").Should().BeEmpty(because: "ghosts only drop it once");
     }
 
     /// <summary>Test that the player's worn ring is used.</summary>
@@ -280,13 +296,20 @@ internal class ItemFinderTests
     [Test]
     public void Speed()
     {
-        // the first lookup also compiles the code
+        // the mod prepares when a day starts
+        ItemFinder finder = new(new TestMonitor(null));
         Stopwatch timer = Stopwatch.StartNew();
-        RowData.Show("(O)386");
+        finder.Prepare();
+        TestContext.Out.WriteLine($"SPEED at day start: {timer.Elapsed.TotalMilliseconds:N1} ms");
+
+        // then the player's first lookup should be fast
+        Item firstItem = ItemRegistry.Create("(O)168");
+        timer.Restart();
+        FindRow.Create(finder.Find(firstItem, true));
         TestContext.Out.WriteLine($"SPEED first lookup: {timer.Elapsed.TotalMilliseconds:N1} ms");
+        timer.Elapsed.TotalMilliseconds.Should().BeLessThan(100);
 
         // time each item, using the best of three to ignore other programs
-        ItemFinder finder = new(new TestMonitor(null));
         (string Id, double Time)[] times = RowData.GetAllItemIds()
             .Select(id =>
             {

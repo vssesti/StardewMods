@@ -10,6 +10,7 @@ using StardewValley;
 using StardewValley.GameData.Locations;
 using StardewValley.Internal;
 using StardewValley.Locations;
+using StardewValley.Menus;
 using StardewValley.Monsters;
 using StardewValley.Objects;
 
@@ -62,12 +63,15 @@ internal class CopiedCodeTests
         yield return Case("monsters from crates", "C0BF3CEAF5EF", Methods<BreakableContainer>(nameof(BreakableContainer.releaseContents)));
         yield return Case("Truffle Crabs", "1297E30739CD", Methods<FarmAnimal>(nameof(FarmAnimal.DigUpProduce)));
 
+        yield return Case("monsters beside an Obelisk", "9E16FD7DA792", Methods<StardewValley.Object>(nameof(StardewValley.Object.farmerAdjacentAction)));
+
         // digging
         yield return Case("digging in the mines", "6D6FA6B1E7CC", Methods<MineShaft>(nameof(MineShaft.checkForBuriedItem), nameof(MineShaft.getOreIdForLevel)));
 
         // fishing
         yield return Case("fishing in the mines", "A279E6CD5A9F", Methods<MineShaft>(nameof(MineShaft.getFish)));
         yield return Case("fishing based on location data", "820177FBBC24", [.. Methods<GameLocation>(nameof(GameLocation.getFish), nameof(GameLocation.GetFishFromLocationData), "CheckGenericFishRequirements"), .. Methods<SpawnFishData>(nameof(SpawnFishData.GetChance))]);
+        yield return Case("fish caught at once", "B42A077CBAFD", [.. typeof(BobberBar).GetConstructors(CopiedCodeTests.AnyDeclared).Where(p => !p.IsStatic), .. Methods<BobberBar>(nameof(BobberBar.update))]);
         yield return Case("secret notes", "303C6F9B4B07", [.. Methods<GameLocation>(nameof(GameLocation.tryToCreateUnseenSecretNote), nameof(GameLocation.HasUnlockedAreaSecretNotes)), .. Methods(typeof(ItemQueryResolver.DefaultResolvers), nameof(ItemQueryResolver.DefaultResolvers.SECRET_NOTE_OR_ITEM))]);
     }
 

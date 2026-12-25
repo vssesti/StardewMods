@@ -122,11 +122,13 @@ internal class MonsterSource : IItemSource
     {
         if (item.QualifiedItemId is "(O)72" or "(O)74")
         {
-            double chance = (0.001 + 0.001 * Game1.netWorldState.Value.MinesDifficulty) / 2;
+            int minesDifficulty = Game1.netWorldState.Value.MinesDifficulty;
+            int skullCavernDifficulty = Game1.netWorldState.Value.SkullCavesDifficulty;
+            double chance = (0.001 + 0.001 * Math.Max(minesDifficulty, skullCavernDifficulty)) / 2;
             yield return new FindLine(
                 Name: I18n.Item_WhereToFind_Monster_AnyInMines(),
                 Places: [new NamedPlace(I18n.Item_WhereToFind_Condition_MineFloorReached(floor: 120))],
-                Odds: new FindOdds.Chance(chance, I18n.Item_WhereToFind_Attempt_Kill()),
+                Odds: new FindOdds.Chance(chance, I18n.Item_WhereToFind_Attempt_Kill(), IsHighest: minesDifficulty != skullCavernDifficulty),
                 Amount: FindAmount.One
             );
         }

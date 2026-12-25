@@ -157,7 +157,7 @@ internal class MonsterSourceTests
             int offset = floors.Area == MineArea.SkullCavern ? MineFloor.SkullCavernOffset : 0;
             MineShaft[] mines = Enumerable.Range(floors.From, (floors.To ?? floors.From + 60) - floors.From + 1)
                 .Where(floor => offset > 0 || floor % 10 != 0)
-                .Select(floor => MineFloor.Create(floor + offset, floors.IsDangerous))
+                .Select(floor => MineFloor.Create(floor + offset, floors.Version == MineVersion.Dangerous))
                 .ToArray();
             return () =>
             {
@@ -171,7 +171,7 @@ internal class MonsterSourceTests
         bool isQuarryFloor = habitat.Place is MineFloors;
         if ((isQuarryFloor || ((NamedPlace)habitat.Place).Name == "Quarry Mine") && habitat.Monster == "Sludge")
         {
-            MineShaft[] mines = MonsterSourceTests.GetQuarryFloors(isQuarryFloor, ((habitat.Place as MineFloors)?.IsDangerous) == true, 200).ToArray();
+            MineShaft[] mines = MonsterSourceTests.GetQuarryFloors(isQuarryFloor, (habitat.Place as MineFloors)?.Version == MineVersion.Dangerous, 200).ToArray();
             Point[][] tiles = mines.Select(MineFloor.GetOpenTiles).ToArray();
             return () =>
             {

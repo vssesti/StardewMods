@@ -34,8 +34,9 @@ internal static class SpawnItems
     *********/
     /// <summary>Get the items which an entry can produce.</summary>
     /// <param name="data">The spawn entry.</param>
+    /// <param name="formatId">Format a raw item ID or query before it's used, if needed.</param>
     /// <exception cref="FormatException">The entry has an invalid item query.</exception>
-    public static SpawnItem[] GetItems(ISpawnItemData data)
+    public static SpawnItem[] GetItems(ISpawnItemData data, Func<string, string>? formatId = null)
     {
         string[] ids = data.RandomItemId?.Count > 0
             ? data.RandomItemId.ToArray()
@@ -43,7 +44,7 @@ internal static class SpawnItems
 
         return ids
             .SelectMany(id => SpawnItems
-                .GetItems(id, data.PerItemCondition)
+                .GetItems(id != null && formatId != null ? formatId(id) : id, data.PerItemCondition)
                 .Select(item => item with { Share = item.Share / ids.Length })
             )
             .ToArray();

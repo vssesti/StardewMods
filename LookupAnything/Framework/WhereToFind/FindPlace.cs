@@ -19,20 +19,13 @@ internal abstract record FindPlace
         var names = new List<string>();
         foreach (FindPlace place in places)
         {
-            string? name = place switch
+            IEnumerable<string> newNames = place switch
             {
-                NamedPlace named => places
-                    .OfType<NamedPlace>()
-                    .Where(p => p.Name == named.Name)
-                    .OrderBy(p => p.Needs != null)
-                    .First()
-                    .GetText(),
-                MineFloors mine => MineFloors.GetText(floors.Where(p => p.Area == mine.Area && p.IsDangerous == mine.IsDangerous).ToArray()),
+                NamedPlace named => [places.OfType<NamedPlace>().Where(p => p.Name == named.Name).OrderBy(p => p.Needs != null).First().GetText()],
+                MineFloors mine => floors.Where(p => p.Area == mine.Area).GroupBy(p => p.Version).OrderBy(p => p.Key).Select(group => MineFloors.GetText(group.ToArray())),
                 _ => throw new NotSupportedException($"Unknown place type '{place.GetType()}'.")
             };
-
-            if (name != null && !names.Contains(name))
-                names.Add(name);
+            names.AddRange(newNames.Where(name => !names.Contains(name)));
         }
 
         return FindPlace.JoinAlternatives(names);
@@ -51,23 +44,29 @@ internal abstract record FindPlace
     /*********
     ** Private methods
     *********/
-    /// <summary>Merge floor ranges which continue each other, and remove dangerous floors which are the same as the normal ones.</summary>
+    /// <summary>Merge floor ranges which continue each other, or which are the same in the normal and dangerous version.</summary>
     /// <param name="floors">The floor ranges to merge.</param>
     private static MineFloors[] MergeFloors(IEnumerable<MineFloors> floors)
     {
+        // merge ranges which continue each other
         var merged = new List<MineFloors>();
-        foreach (MineFloors range in floors.Distinct().OrderBy(p => p.IsDangerous).ThenBy(p => p.Area).ThenBy(p => p.From))
+        foreach (MineFloors range in floors.Distinct().OrderBy(p => p.Version).ThenBy(p => p.Area).ThenBy(p => p.From))
         {
-            if (merged.Any(p => p.Covers(range)))
-                continue;
-
             if (merged.LastOrDefault() is { } last && last.Continues(range))
                 merged[^1] = last with { To = range.To is null || last.To is null ? null : Math.Max(last.To.Value, range.To.Value) };
             else
                 merged.Add(range);
         }
 
-        return merged.Where(range => !merged.Any(p => p != range && p.Covers(range))).ToArray();
+        // merge versions
+        return merged
+            .Select(range => range.Version != MineVersion.Any && merged.Any(p => p.Version != range.Version && p with { Version = range.Version } == range)
+                ? range with { Version = MineVersion.Any }
+                : range
+            )
+            .Distinct()
+            .Where(range => !merged.Any(p => p.Version != range.Version && p.Covers(range)))
+            .ToArray();
     }
 }
 
@@ -101,23 +100,36 @@ internal enum MineArea
     SkullCavern
 }
 
+/// <summary>A version of the mines or Skull Cavern.</summary>
+internal enum MineVersion
+{
+    /// <summary>The source appears in both versions, or only in the normal version while that's the current one.</summary>
+    Any,
+
+    /// <summary>The source only appears in the normal version, but the dangerous version is active.</summary>
+    Normal,
+
+    /// <summary>The source only appears in the dangerous version.</summary>
+    Dangerous
+}
+
 /// <summary>A range of floors in the mines or Skull Cavern.</summary>
 /// <param name="Area">The group of floors.</param>
 /// <param name="From">The first floor.</param>
 /// <param name="To">The last floor, or <c>null</c> if there's no last floor.</param>
-/// <param name="IsDangerous">Whether the source only appears in the dangerous version.</param>
-internal record MineFloors(MineArea Area, int From, int? To, bool IsDangerous = false) : FindPlace
+/// <param name="Version">The version in which the source appears.</param>
+internal record MineFloors(MineArea Area, int From, int? To, MineVersion Version = MineVersion.Any) : FindPlace
 {
     /*********
     ** Public methods
     *********/
-    /// <summary>Get whether this range already names another one, since a place which isn't marked as dangerous includes the dangerous version.</summary>
+    /// <summary>Get whether this range includes another one.</summary>
     /// <param name="other">The other range.</param>
     public bool Covers(MineFloors other)
     {
         return
             this.Area == other.Area
-            && (this.IsDangerous == other.IsDangerous || !this.IsDangerous)
+            && (this.Version == other.Version || this.Version == MineVersion.Any)
             && this.From <= other.From
             && (this.To is null || other.To <= this.To);
     }
@@ -128,7 +140,7 @@ internal record MineFloors(MineArea Area, int From, int? To, bool IsDangerous = 
     {
         return
             this.Area == next.Area
-            && this.IsDangerous == next.IsDangerous
+            && this.Version == next.Version
             && (
                 this.To is not { } last
                 || next.From <= last + 1
@@ -136,14 +148,11 @@ internal record MineFloors(MineArea Area, int From, int? To, bool IsDangerous = 
             );
     }
 
-    /// <summary>Get the display text for a set of ranges in the same area, if any.</summary>
+    /// <summary>Get the display text for a set of ranges in the same area and version.</summary>
     /// <param name="ranges">The ranges to list.</param>
-    public static string? GetText(MineFloors[] ranges)
+    public static string GetText(MineFloors[] ranges)
     {
-        if (ranges.Length == 0)
-            return null;
-
-        (MineArea area, int from, int? to, bool isDangerous) = ranges[0];
+        (MineArea area, int from, int? to, MineVersion version) = ranges[0];
 
         // get text
         string text;
@@ -179,9 +188,12 @@ internal record MineFloors(MineArea Area, int From, int? To, bool IsDangerous = 
             };
         }
 
-        // add prefix
-        return isDangerous
-            ? I18n.Item_WhereToFind_Place_Dangerous(place: text)
-            : text;
+        // add version
+        return version switch
+        {
+            MineVersion.Normal => I18n.Item_WhereToFind_Place_Normal(place: text),
+            MineVersion.Dangerous => I18n.Item_WhereToFind_Place_Dangerous(place: text),
+            _ => text
+        };
     }
 }

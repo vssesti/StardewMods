@@ -32,13 +32,18 @@ internal class LocationCatches
     *********/
     /// <summary>Construct an instance.</summary>
     /// <param name="locationId">The location's ID in the data.</param>
+    /// <param name="location">The location with which to check conditions.</param>
     /// <param name="reader">Reads sources, and skips the ones which can't be read.</param>
-    public LocationCatches(string locationId, SourceReader reader)
+    public LocationCatches(string locationId, GameLocation location, SourceReader reader)
     {
+        string? defaultArea = Game1.locationData.TryGetValue(locationId, out LocationData? locationData)
+            ? locationData.FishAreas?.FirstOrDefault(p => p.Value?.Position is null).Key
+            : null;
+
         this.Entries = new[] { "Default", locationId }
             .SelectMany(id => (Game1.locationData.TryGetValue(id, out LocationData? data) ? data.Fish ?? [] : []).Select(spawn => (LocationId: id, Spawn: spawn)))
-            .Where(p => p.Spawn is { FishAreaId: null }) // this doesn't support locations with fishing areas yet
-            .Select(p => reader.TryRead($"fish '{p.Spawn.Id}' in location '{p.LocationId}'", () => new Entry(p.Spawn)))
+            .Where(p => p.Spawn != null)
+            .Select(p => reader.TryRead($"fish '{p.Spawn.Id}' in location '{p.LocationId}'", () => new Entry(p.Spawn, location, isAnywhere: p.Spawn.FishAreaId is null || p.Spawn.FishAreaId == defaultArea)))
             .Where(p => p != null)
             .ToArray()!;
     }
@@ -94,12 +99,20 @@ internal class LocationCatches
             where item.Item.ItemId == itemId
             select (entry.Spawn, item.Requirements)
         ).ToArray();
-        foreach (int depth in ways.Select(p => p.Spawn.MaxDistanceFromShore).Where(p => p is >= 0 and < FishingSetup.MaxDepth).Distinct())
-            yield return plain with { Depth = depth };
-        if (ways.Any(p => p.Spawn.RequireMagicBait))
-            yield return plain.WithMagicBait();
-        foreach (int level in ways.Select(p => Math.Max(p.Spawn.MinFishingLevel, p.Requirements?.MinFishingLevel ?? 0)).Where(p => p > current.FishingLevel).Distinct().OrderBy(p => p))
-            yield return plain with { FishingLevel = level, Condition = I18n.Item_WhereToFind_Condition_FishingLevel(level: level) };
+        foreach ((SpawnFishData spawn, FishRequirements? requirements) in ways)
+        {
+            int depth = spawn.MaxDistanceFromShore >= 0
+                ? Math.Min(spawn.MaxDistanceFromShore, FishingSetup.MaxDepth)
+                : FishingSetup.MaxDepth;
+            int level = Math.Max(spawn.MinFishingLevel, requirements?.MinFishingLevel ?? 0);
+
+            foreach (FishingSetup setup in spawn.RequireMagicBait ? [plain.WithMagicBait()] : new[] { current, plain })
+            {
+                yield return level > current.FishingLevel
+                    ? setup with { Depth = depth, FishingLevel = level, Needs = [.. setup.Needs, I18n.Item_WhereToFind_Condition_FishingLevel(level: level)] }
+                    : setup with { Depth = depth };
+            }
+        }
     }
 
     /// <summary>Get the chance to catch each item.</summary>
@@ -150,19 +163,29 @@ internal class LocationCatches
         /// <summary>The conditions for Magic Bait.</summary>
         private readonly SpawnConditions MagicBaitConditions;
 
+        /// <summary>The location with which to check conditions.</summary>
+        private readonly GameLocation Location;
+
+        /// <summary>Whether the entry applies anywhere in the location, instead of only in part of it.</summary>
+        private readonly bool IsAnywhere;
+
 
         /*********
         ** Public methods
         *********/
         /// <summary>Construct an instance.</summary>
         /// <param name="spawn">The raw data.</param>
-        public Entry(SpawnFishData spawn)
+        /// <param name="location">The location with which to check conditions.</param>
+        /// <param name="isAnywhere">Whether the entry applies in the location's main fishing area.</param>
+        public Entry(SpawnFishData spawn, GameLocation location, bool isAnywhere)
         {
             this.Spawn = spawn;
-            this.Conditions = SpawnConditions.Read(spawn.Condition, spawn.SetFlagOnCatch);
-            this.MagicBaitConditions = SpawnConditions.Read(spawn.Condition, spawn.SetFlagOnCatch, GameStateQuery.MagicBaitIgnoreQueryKeys);
+            this.Location = location;
+            this.IsAnywhere = isAnywhere && !spawn.PlayerPosition.HasValue && !spawn.BobberPosition.HasValue;
+            this.Conditions = SpawnConditions.Read(spawn.Condition, spawn.SetFlagOnCatch, location: location);
+            this.MagicBaitConditions = SpawnConditions.Read(spawn.Condition, spawn.SetFlagOnCatch, GameStateQuery.MagicBaitIgnoreQueryKeys, location);
             this.Items = SpawnItems
-                .GetItems(spawn)
+                .GetItems(spawn, Entry.FormatQuery)
                 .Select(item => (item, spawn.IgnoreFishDataRequirements ? null : FishRequirements.Read(item.ItemId)))
                 .ToArray();
         }
@@ -206,14 +229,14 @@ internal class LocationCatches
             )
                 return none;
             bool canAssume = assumeFor != null && this.Items.Any(p => p.Item.ItemId == assumeFor);
-            if (!canAssume && (spawn.PlayerPosition.HasValue || spawn.BobberPosition.HasValue))
+            if (!canAssume && !this.IsAnywhere)
                 return none;
             if (conditions.Others.Any(p => !p.IsMet && !(canAssume && p.IsPossible)))
                 return none;
 
             // get chance for this entry
             bool isTarget = spawn.ItemId == setup.TargetId; // the game also applies the bait bonus if both are null, i.e. an entry with several items and no targeted bait
-            double chance = spawn.GetChance(setup.HasCuriosityLure, Game1.player.DailyLuck, Game1.player.LuckLevel, Entry.ApplyModifiers, isTarget);
+            double chance = spawn.GetChance(setup.HasCuriosityLure, Game1.player.DailyLuck, Game1.player.LuckLevel, this.ApplyModifiers, isTarget);
             chance = Math.Clamp(chance, 0, 1);
 
             // get chance for each item
@@ -256,17 +279,27 @@ internal class LocationCatches
             double chance = requirements.GetChance(setup, this.Spawn.CuriosityLureBuff, isTarget);
             if (this.Spawn.ApplyDailyLuck)
                 chance += Game1.player.DailyLuck;
-            return Math.Clamp(Entry.ApplyModifiers((float)chance, this.Spawn.ChanceModifiers, this.Spawn.ChanceModifierMode), 0, 1);
+            return Math.Clamp(this.ApplyModifiers((float)chance, this.Spawn.ChanceModifiers, this.Spawn.ChanceModifierMode), 0, 1);
+        }
+
+        /// <summary>Replace the tokens for the bobber's position in an item query.</summary>
+        /// <param name="query">The item ID or query.</param>
+        private static string FormatQuery(string query)
+        {
+            return query
+                .Replace("BOBBER_X", "0")
+                .Replace("BOBBER_Y", "0")
+                .Replace("WATER_DEPTH", FishingSetup.MaxDepth.ToString());
         }
 
         /// <summary>Apply modifiers from the data to a chance.</summary>
         /// <param name="chance">The chance to change.</param>
         /// <param name="modifiers">The modifiers to apply, if any.</param>
         /// <param name="mode">How to combine the modifiers.</param>
-        private static float ApplyModifiers(float chance, IList<QuantityModifier>? modifiers, QuantityModifier.QuantityModifierMode mode)
+        private float ApplyModifiers(float chance, IList<QuantityModifier>? modifiers, QuantityModifier.QuantityModifierMode mode)
         {
             return modifiers?.Count > 0
-                ? Utility.ApplyQuantityModifiers(chance, modifiers, mode, player: Game1.player)
+                ? Utility.ApplyQuantityModifiers(chance, modifiers, mode, this.Location, Game1.player)
                 : chance;
         }
     }

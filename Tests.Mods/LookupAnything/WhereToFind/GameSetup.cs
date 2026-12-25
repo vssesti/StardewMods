@@ -72,10 +72,19 @@ internal class GameSetup
         Game1.mapDisplayDevice = new NullDisplayDevice();
         Game1.soundBank = new DummySoundBank();
         Game1.uniqueIDForThisGame = 12345;
+        Game1.smallFont = Game1.dialogueFont = GameSetup.CreateFont();
 
         GameSetup.LoadData();
         typeof(ItemRegistry).GetMethod("RegisterItemTypes", GameSetup.AnyMember)!.Invoke(null, null);
         GameSetup.Reset();
+    }
+
+    /// <summary>Get the full path to a file in the mod's source code.</summary>
+    /// <param name="relativePath">The file path relative to the mod folder.</param>
+    /// <param name="sourcePath">The path to this file, which is set automatically.</param>
+    public static string GetModFile(string relativePath, [CallerFilePath] string sourcePath = "")
+    {
+        return Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../../LookupAnything", relativePath);
     }
 
     /// <summary>Load the unmodified game data.</summary>
@@ -94,6 +103,9 @@ internal class GameSetup
         Game1.locationData = DataLoader.Locations(content);
         Game1.floorPathData = DataLoader.FloorsAndPaths(content);
         Game1.characterData = DataLoader.Characters(content);
+        Game1.cropData = DataLoader.Crops(content);
+        Game1.fruitTreeData = DataLoader.FruitTrees(content);
+        Game1.buildingData = DataLoader.Buildings(content);
         CraftingRecipe.craftingRecipes = DataLoader.CraftingRecipes(content);
         CraftingRecipe.cookingRecipes = DataLoader.CookingRecipes(content);
         ItemRegistry.ResetCache();
@@ -132,6 +144,18 @@ internal class GameSetup
             field.SetValue(instance, value);
         else
             type.GetProperty(name, GameSetup.AnyMember)!.SetValue(instance, value);
+    }
+
+
+    /*********
+    ** Private methods
+    *********/
+    /// <summary>Create a font where every character has the same size.</summary>
+    private static SpriteFont CreateFont()
+    {
+        List<char> characters = Enumerable.Range(' ', '~' - ' ' + 1).Select(p => (char)p).ToList();
+        List<Microsoft.Xna.Framework.Rectangle> bounds = characters.Select(_ => new Microsoft.Xna.Framework.Rectangle(0, 0, 10, 20)).ToList();
+        return new SpriteFont(null, bounds, bounds, characters, lineSpacing: 20, spacing: 0, kerning: characters.Select(_ => new Vector3(0, 10, 0)).ToList(), defaultCharacter: '?');
     }
 
 
@@ -216,10 +240,9 @@ internal class GameSetup
         /// <summary>The raw texts by key.</summary>
         private readonly Dictionary<string, string> Texts;
 
-        public DefaultTranslations([CallerFilePath] string sourcePath = "")
+        public DefaultTranslations()
         {
-            string path = Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../../LookupAnything/i18n/default.json");
-            this.Texts = JObject.Parse(File.ReadAllText(path)).ToObject<Dictionary<string, string>>()!;
+            this.Texts = JObject.Parse(File.ReadAllText(GameSetup.GetModFile("i18n/default.json"))).ToObject<Dictionary<string, string>>()!;
         }
 
         public string ModID => "Pathoschild.LookupAnything";

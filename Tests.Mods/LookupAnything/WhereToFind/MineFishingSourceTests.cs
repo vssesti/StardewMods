@@ -147,10 +147,46 @@ internal class MineFishingSourceTests
         RowData.Show("(O)102").Should().Contain("Fishing, mine floors 20 and 60: unknown odds per cast");
     }
 
+    /// <summary>Test fish added by other mods whose data uses less common options.</summary>
+    [Test]
+    public void Show_ModFish_RareOptions()
+    {
+        Game1.player.fishingLevel.Value = 5;
+        Game1.currentLocation = new GameLocation();
+        Game1.locationData["UndergroundMine"].FishAreas = new() { ["Main"] = new FishAreaData(), ["Corner"] = new FishAreaData { Position = new Rectangle(0, 0, 5, 5) } };
+        Game1.locationData["UndergroundMine"].Fish.AddRange([
+            new SpawnFishData { Id = "two needs", ItemId = "(O)128", IgnoreFishDataRequirements = true, RequireMagicBait = true, MinFishingLevel = 8 },
+            new SpawnFishData { Id = "near land", ItemId = "(O)129", IgnoreFishDataRequirements = true, MaxDistanceFromShore = 2, MinFishingLevel = 9 },
+            new SpawnFishData { Id = "in the mines", ItemId = "(O)130", IgnoreFishDataRequirements = true, Condition = "LOCATION_NAME Here UndergroundMine20" },
+            new SpawnFishData { Id = "not in the mines", ItemId = "(O)131", IgnoreFishDataRequirements = true, Condition = "!LOCATION_NAME Here UndergroundMine20" },
+            new SpawnFishData { Id = "storm", ItemId = "(O)132", IgnoreFishDataRequirements = true, Condition = "WEATHER Here Storm" },
+            new SpawnFishData { Id = "main area", ItemId = "(O)136", IgnoreFishDataRequirements = true, FishAreaId = "Main" },
+            new SpawnFishData { Id = "small area", ItemId = "(O)137", IgnoreFishDataRequirements = true, FishAreaId = "Corner" },
+            new SpawnFishData { Id = "other location", ItemId = "LOCATION_FISH ExampleLake BOBBER_X BOBBER_Y WATER_DEPTH", Chance = 0.2f }
+        ]);
+        Game1.locationData["ExampleLake"] = new LocationData { Fish = [new SpawnFishData { Id = "pike", ItemId = "(O)144", IgnoreFishDataRequirements = true }] };
+
+        this.GetFishingLines("(O)128").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast, with Magic Bait, fishing level 8"));
+        this.GetFishingLines("(O)129").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast, fishing level 9"));
+        this.GetFishingLines("(O)130").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast"));
+        this.GetFishingLines("(O)131").Should().NotBeEmpty().And.OnlyContain(line => line.Contains("query"), because: "the condition isn't met in the mines, even if the player is elsewhere now");
+        this.GetFishingLines("(O)132").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast, in Storm weather"));
+        this.GetFishingLines("(O)136").Should().NotBeEmpty().And.OnlyContain(line => line.EndsWith("per cast"));
+        this.GetFishingLines("(O)137").Should().NotBeEmpty();
+        this.GetFishingLines("(O)144").Should().Equal("Fishing, mine floors 20 and 60: unknown odds per cast");
+    }
+
 
     /*********
     ** Private methods
     *********/
+    /// <summary>Get the lines about fishing for an item.</summary>
+    /// <param name="itemId">The item ID.</param>
+    private string[] GetFishingLines(string itemId)
+    {
+        return RowData.Show(itemId).Where(line => line.StartsWith("Fishing, ")).ToArray();
+    }
+
     /// <summary>Get whether a condition's text means that the item can't be caught now.</summary>
     /// <param name="text">The condition text.</param>
     private static bool IsUnmet(string text)

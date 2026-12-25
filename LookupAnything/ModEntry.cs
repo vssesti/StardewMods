@@ -156,6 +156,8 @@ internal class ModEntry : Mod
 
         // reset low-level cache once per game day (used for expensive queries that don't change within a day)
         this.GameHelper.ResetCache(this.Monitor);
+
+        this.GameHelper.PrepareWhereToFind();
     }
 
     /// <inheritdoc cref="IInputEvents.ButtonsChanged" />

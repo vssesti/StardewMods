@@ -56,6 +56,13 @@ internal class ItemFinder
         }
     }
 
+    /// <summary>Run every kind of source once. The first run is slow, since .NET needs to compile the code.</summary>
+    public void Prepare()
+    {
+        foreach (string itemId in new[] { "(O)386", "(O)156", "(O)890" }) // iridium ore, Ghostfish, and Qi Beans, which use every source and condition type
+            FindRow.Create(this.Find(ItemRegistry.Create(itemId), showUncaughtFish: true));
+    }
+
 
     /*********
     ** Private methods

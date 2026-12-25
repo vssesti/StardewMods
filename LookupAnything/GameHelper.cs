@@ -283,6 +283,12 @@ internal class GameHelper
         return FindRow.Create(this.ItemFinder.Find(item, showUncaughtFish));
     }
 
+    /// <summary>Prepare to show where items can be found, so the player's first lookup isn't slow.</summary>
+    public void PrepareWhereToFind()
+    {
+        this.ItemFinder.Prepare();
+    }
+
     /// <summary>Get whether the specified NPC has social data like a birthday and gift tastes.</summary>
     /// <param name="npc">The NPC to check.</param>
     public bool IsSocialVillager(NPC npc)
