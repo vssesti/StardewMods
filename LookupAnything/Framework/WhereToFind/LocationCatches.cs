@@ -164,11 +164,52 @@ internal class LocationCatches
 
     /// <summary>Add a value which identifies the entries that are available at a moment. The odds are the same for every moment with the same value.</summary>
     /// <param name="moment">The date, time, and weather.</param>
-    /// <param name="key">The value to extend.</param>
-    public void AddMomentKey(FishingMoment moment, StringBuilder key)
+    /// <param name="itemId">The qualified ID of the item to find.</param>
+    /// <param name="key">The value to extend. This uses <c>1</c> or <c>0</c> for something which competes with the item and is available or not, and letters for anything else.</param>
+    public void AddMomentKey(FishingMoment moment, string itemId, StringBuilder key)
     {
         foreach (Entry entry in this.Entries)
-            entry.AddMomentKey(moment, key);
+            entry.AddMomentKey(moment, itemId, key);
+    }
+
+    /// <summary>Get whether <see cref="GetExtremes"/> can be used for an item.</summary>
+    /// <param name="setup">The fishing setup.</param>
+    /// <param name="itemId">The qualified ID of the item to find.</param>
+    /// <remarks>
+    ///   There are two cases where fewer other catches can lower the odds for an item:
+    ///   <list type="bullet">
+    ///     <item>With bait for another fish, the game skips the first two catches which aren't that fish and gives the third one. The item can then be one of those skipped.</item>
+    ///     <item>If fish are borrowed from another location, something else can be caught there instead, and it can have fewer requirements in this location.</item>
+    ///   </list>
+    /// </remarks>
+    public bool CanUseExtremes(FishingSetup setup, string itemId)
+    {
+        return (setup.Rod.TargetId is null || setup.Rod.TargetId == itemId) && !this.Entries.Any(entry => entry.IsBorrowing);
+    }
+
+    /// <summary>Get the moments which can have the highest or lowest odds for an item, given one moment for each value from <see cref="AddMomentKey"/>. This is only valid if <see cref="CanUseExtremes"/> is true.</summary>
+    /// <param name="moments">The moments and their values.</param>
+    /// <remarks>The odds for an item can't get lower if fewer other catches compete with it. So if everything that competes at one moment also does at another one, and nothing else is different, the first one is at least as good.</remarks>
+    public static FishingMoment[] GetExtremes((FishingMoment Moment, string Key)[] moments)
+    {
+        return moments
+            .Where(p => !moments.Any(other => HasFewer(other.Key, p.Key)) || !moments.Any(other => HasFewer(p.Key, other.Key)))
+            .Select(p => p.Moment)
+            .ToArray();
+
+        static bool HasFewer(string key, string than)
+        {
+            bool isFewer = false;
+            for (int i = 0; i < key.Length; i++)
+            {
+                if (key[i] == than[i])
+                    continue;
+                if (key[i] != '0' || than[i] != '1')
+                    return false;
+                isFewer = true;
+            }
+            return isFewer;
+        }
     }
 
     /// <summary>Get the chance to catch each item. If the chances add up to less than one, the game doesn't find any match in the remaining cases.</summary>
@@ -434,6 +475,9 @@ internal class LocationCatches
         /// <summary>The requirements in <c>Data/Fish</c> for borrowed items.</summary>
         private readonly Dictionary<string, FishRequirements?> BorrowedRequirements = [];
 
+        /// <summary>The last item for which a moment was identified, and whether this can catch it.</summary>
+        private (string ItemId, bool CanCatch)? LastCanCatch;
+
         /// <summary>The last setup for which the chance was calculated, and the chance.</summary>
         private (FishingSetup Setup, double Chance)? LastChance;
 
@@ -446,6 +490,9 @@ internal class LocationCatches
 
         /// <summary>Whether this uses the random number that is the same for every entry in one cast.</summary>
         public bool UsesSeed { get; }
+
+        /// <summary>Whether this borrows fish from another location.</summary>
+        public bool IsBorrowing => this.BorrowedItems.Length > 0;
 
 
         /*********
@@ -475,7 +522,7 @@ internal class LocationCatches
                 : this.Conditions;
             if (isOutsideMainArea)
             {
-                SourceCondition condition = new("", IsMet: false) { Query = $"other area {spawn.Id}" };
+                SourceCondition condition = new("", IsMet: false) { Query = $"other area {spawn.Id}", IsPlace = true };
                 this.Conditions = this.Conditions with { Others = [.. this.Conditions.Others, condition] };
                 this.MagicBaitConditions = this.MagicBaitConditions with { Others = [.. this.MagicBaitConditions.Others, condition] };
             }
@@ -562,36 +609,49 @@ internal class LocationCatches
 
         /// <summary>Add a value which identifies the items that are available at a moment.</summary>
         /// <param name="moment">The date, time, and weather.</param>
+        /// <param name="itemId">The qualified ID of the item to find.</param>
         /// <param name="key">The value to extend.</param>
-        public void AddMomentKey(FishingMoment moment, StringBuilder key)
+        public void AddMomentKey(FishingMoment moment, string itemId, StringBuilder key)
         {
+            if (this.LastCanCatch?.ItemId != itemId)
+                this.LastCanCatch = (itemId, this.GetItemIds().Contains(itemId));
+            bool isCompetitor = !this.LastCanCatch.Value.CanCatch;
+
             // Magic Bait ignores most conditions, so it needs its own value
-            key.Append(this.IsAvailable(this.Conditions, moment, ignoreSeasonField: false) ? '1' : '0');
+            Add(this.IsAvailable(this.Conditions, moment, ignoreSeasonField: false), isCompetitor);
             if (this.MagicBaitConditions.Festivals.Length > 0)
-                key.Append(this.IsAvailable(this.MagicBaitConditions, moment, ignoreSeasonField: true) ? '1' : '0');
+                Add(this.IsAvailable(this.MagicBaitConditions, moment, ignoreSeasonField: true), isCompetitor);
 
             foreach ((_, SpawnConditions conditions) in this.Modifiers)
-                key.Append(this.IsAvailable(conditions, moment, ignoreSeasonField: true) ? '1' : '0');
+                Add(this.IsAvailable(conditions, moment, ignoreSeasonField: true), false); // can raise or lower the chance
 
             if (!this.Spawn.IgnoreFishDataRequirements)
             {
-                foreach ((_, _, FishRequirements? requirements) in this.Items)
+                foreach ((SpawnItem item, _, FishRequirements? requirements) in this.Items)
                 {
                     if (requirements != null)
-                        key.Append(this.IsAvailable(requirements, moment) ? '1' : '0');
+                        Add(this.IsAvailable(requirements, moment), item.ItemId != itemId);
                 }
             }
             foreach (Borrowed borrowed in this.BorrowedItems)
             {
-                borrowed.Catches.AddMomentKey(moment, key);
+                borrowed.Catches.AddMomentKey(moment, itemId, key);
                 if (!this.Spawn.IgnoreFishDataRequirements)
                 {
                     foreach (string id in borrowed.Catches.GetItemIds())
                     {
                         if (this.GetBorrowedRequirements(id) is { } requirements)
-                            key.Append(this.IsAvailable(requirements, moment) ? '1' : '0');
+                            Add(this.IsAvailable(requirements, moment), id != itemId);
                     }
                 }
+            }
+
+            void Add(bool isAvailable, bool competes)
+            {
+                key.Append(competes
+                    ? isAvailable ? '1' : '0'
+                    : isAvailable ? 'y' : 'n'
+                );
             }
         }
 

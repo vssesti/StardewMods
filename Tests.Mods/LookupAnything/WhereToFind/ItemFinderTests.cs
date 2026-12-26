@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using FluentAssertions;
 using Newtonsoft.Json;
 using NUnit.Framework;
@@ -354,6 +355,39 @@ internal class ItemFinderTests
         TestContext.Out.WriteLine($"SPEED slowest: {string.Join(", ", times.Take(3).Select(p => $"{p.Id} {p.Time:N1} ms"))}; average {times.Average(p => p.Time):N2} ms");
 
         times.First().Time.Should().BeLessThan(100);
+    }
+
+    /// <summary>Test that the row is fast enough for a fish which another mod adds to every place, and which has the same odds at many times.</summary>
+    /// <param name="bait">The bait in the player's rod.</param>
+    [Test]
+    public void Speed_OtherMods([Values("bait 685", "bait 774", "target 143", "training rod")] string bait)
+    {
+        GameWorld.Load("Riverland");
+        GameWorld.HoldRod(bait);
+        GameWorld.FindIslandWalnuts(0);
+        Game1.locationData["Default"].Fish.Add(new SpawnFishData { Id = "Example", ItemId = "(O)128", IgnoreFishDataRequirements = true, Precedence = -1000, Chance = 0.3f, Condition = "SEASON Spring Fall" });
+
+        ItemFinder finder = new(new TestMonitor(null));
+        finder.Prepare();
+
+        // use the best of three for a slow one to ignore other programs
+        Item item = ItemRegistry.Create("(O)128");
+        double first = 0;
+        double best = double.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            Stopwatch timer = Stopwatch.StartNew();
+            finder.GetRow(item, true);
+            double time = timer.Elapsed.TotalMilliseconds;
+            first = i == 0 ? time : first;
+            best = Math.Min(best, time);
+        }
+        TestContext.Out.WriteLine($"SPEED other mods, {bait}: first {first:N1} ms, best {best:N1} ms");
+
+        // This extreme case is only fast enough in an optimized build, which is the one to install. The game also turns off tiered compilation, so set DOTNET_TieredCompilation=0 to measure it.
+        if (typeof(ItemFinder).Assembly.GetCustomAttribute<DebuggableAttribute>()?.IsJITOptimizerDisabled == true)
+            Assert.Ignore("This only applies to an optimized build.");
+        best.Should().BeLessThan(100);
     }
 
 

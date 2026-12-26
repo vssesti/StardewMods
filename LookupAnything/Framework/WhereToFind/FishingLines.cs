@@ -98,19 +98,20 @@ internal static class FishingLines
             return null;
 
         // group the moments which have the same odds
-        FishingMoment[][] groups = moments.Possible
+        (string Key, FishingMoment[] Moments)[] groups = moments.Possible
             .GroupBy(moment =>
             {
                 StringBuilder key = new();
                 foreach (LocationCatches part in catches)
-                    part.AddMomentKey(moment, key);
+                    part.AddMomentKey(moment, itemId, key);
                 return key.ToString();
             })
-            .Select(p => p.ToArray())
+            .Select(p => (p.Key, p.ToArray()))
             .ToArray();
 
         bool isTried = false;
         bool usesMinigame = FishingLines.UsesMinigame(itemId);
+        HashSet<string> placeQueries = ways.SelectMany(p => p.Conditions.Concat(p.MagicBaitConditions)).Where(p => p.IsPlace && p.Query != null).Select(p => p.Query!).ToHashSet();
         FishingSetup[] setups = FishingLines.GetSetups(ways, current).ToArray();
         foreach (Dictionary<string, bool>? assume in FishingLines.GetAssumptions(ways, setups))
         {
@@ -121,10 +122,10 @@ internal static class FishingLines
                     continue;
 
                 double? now = moments.Now != null ? getChance(setup, moments.Now, assume) : null;
-                (FishingMoment[] Moments, double Chance)[] odds = groups
-                    .Select(group => (Moments: group, Chance: getChance(setup, group[0], assume)))
+                (string Key, FishingMoment[] Moments, double Chance)[] odds = groups
+                    .Select(group => (group.Key, group.Moments, Chance: getChance(setup, group.Moments[0], assume)))
                     .Where(p => p.Chance.HasValue)
-                    .Select(p => (p.Moments, p.Chance!.Value))
+                    .Select(p => (p.Key, p.Moments, p.Chance!.Value))
                     .ToArray();
                 isTried = isTried || now.HasValue || odds.Length > 0;
                 odds = odds.Where(p => p.Chance > 0).ToArray();
@@ -134,15 +135,20 @@ internal static class FishingLines
                 // get odds now, or the best odds if it's not available now
                 double chance = now ?? 0;
                 FishingMoment[] shownMoments = [moments.Now!];
+                FishingMoment[] extremeMoments = shownMoments;
                 bool isHighest = false;
                 if (chance <= 0)
                 {
                     chance = odds.Max(p => p.Chance);
-                    shownMoments = odds.Where(p => chance - p.Chance <= 0.000001).Select(p => p.Moments[0]).ToArray(); // equal odds can become different after a change
+                    (FishingMoment Moment, string Key)[] best = odds.Where(p => chance - p.Chance <= 0.000001).Select(p => (p.Moments[0], p.Key)).ToArray(); // equal odds can become different after a change
+                    shownMoments = best.Select(p => p.Moment).ToArray();
+                    extremeMoments = LocationCatches.GetExtremes(best);
                     isHighest = chance - odds.Min(p => p.Chance) > 0.000001;
                 }
 
-                bool isAvailableNow = now is > 0 && assume is null;
+                // The player can go to another part of the place, but can't change other conditions which aren't met.
+                Dictionary<string, bool>? assumeNow = assume?.Where(p => placeQueries.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+                bool isAvailableNow = now is > 0 && assumeNow?.Count == assume?.Count;
                 string attempt = I18n.Item_WhereToFind_Attempt_Cast();
                 return new FishingLine(
                     new FindLine(
@@ -159,11 +165,11 @@ internal static class FishingLines
                     )
                     {
                         Recounts = [
-                            new FindRecount(SourceKind.Fishing, setup.Player, player => GetOdds(player, shownMoments, assume), GetAmount)
+                            new FindRecount(SourceKind.Fishing, setup.Player, player => GetOdds(player, shownMoments, extremeMoments, assume), GetAmount)
                             {
                                 IsNow = isAvailableNow,
                                 GetOddsNow = !isAvailableNow && moments.Now != null && !ignoresFestival
-                                    ? player => GetOdds(player, [moments.Now], assumed: null) // conditions which aren't met now still aren't
+                                    ? player => GetOdds(player, [moments.Now], [moments.Now], assumeNow)
                                     : null
                             }
                         ]
@@ -184,13 +190,15 @@ internal static class FishingLines
                         : new FindOdds.Unknown(attempt);
                 }
 
-                FindOdds? GetOdds(PlayerValues player, FishingMoment[] at, IReadOnlyDictionary<string, bool>? assumed)
+                FindOdds? GetOdds(PlayerValues player, FishingMoment[] at, FishingMoment[] extremes, IReadOnlyDictionary<string, bool>? assumed)
                 {
                     FishingSetup changed = setup with { Player = player };
                     CatchWay[] used = GetUsedWays(changed, assumed);
                     if (ways.Length > 0 && used.Length == 0)
                         return null;
 
+                    if (catches.All(p => p.CanUseExtremes(changed, itemId)))
+                        at = extremes;
                     double[] values = at.Select(p => getChance(changed, p, assumed) ?? 0).ToArray();
                     double highest = values.Max();
                     return highest > 0

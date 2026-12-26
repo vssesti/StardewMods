@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
+using Microsoft.Xna.Framework;
 using NUnit.Framework;
 using Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 using StardewValley;
@@ -464,6 +465,53 @@ internal class TipsTests
         TipsTests.GetPercent(RowData.Show("(O)151").Single(p => p.Contains("during the Night Market"))).Should().Be(TipsTests.GetPercent(tip));
     }
 
+    /// <summary>Test that only times which can have the best or worst odds are used: those with the fewest or most other catches, if nothing else is different.</summary>
+    [Test]
+    public void TiedTimes_Extremes()
+    {
+        Get("y00", "y01", "y11").Should().Equal(["y00", "y11"], because: "the one in the middle can't be the best or worst");
+        Get("y01", "y10").Should().Equal(["y01", "y10"], because: "different catches can't be compared");
+        Get("y00", "y01", "n11").Should().Equal(["y00", "y01", "n11"], because: "the item's own requirements are different");
+        Get("y01").Should().Equal("y01");
+
+        static string[] Get(params string[] keys)
+        {
+            FishingMoment[] moments = LocationCatches.GetExtremes(keys.Select((key, i) => (new FishingMoment(Season.Spring, false, i, []), key)).ToArray());
+            return moments.Select(p => keys[p.Time]).ToArray();
+        }
+    }
+
+    /// <summary>Test that every tied time is used if the player has bait for another fish, since fewer other catches can then be worse.</summary>
+    [Test]
+    public void TiedTimes_OtherBait()
+    {
+        GameWorld.SetDate(Season.Winter, 10, 1200);
+        GameWorld.HoldRod("target 143");
+        AddFish("Woods", "(O)129", -103, 1, "SEASON Spring Summer", minLevel: 10);
+        AddFish("Woods", "(O)130", -102, 1, "SEASON Spring Summer", minLevel: 10);
+        AddFish("Woods", "(O)131", -101, 1, "SEASON Summer", minLevel: 10);
+        AddFish("Woods", "(O)128", -100, 0.3f, "SEASON Spring Summer Fall");
+
+        string[] pufferfish = TipsTests.Show("(O)128");
+        TipsTests.GetTips(pufferfish, "Fishing, Secret Woods: up to 12% per cast, in Spring, Summer or Fall").Should().Contain("at fishing level 10: up to 30%");
+    }
+
+    /// <summary>Test that every tied time is used if a location borrows fish from another one, since fewer other catches there can be worse here.</summary>
+    [Test]
+    public void TiedTimes_BorrowedFish()
+    {
+        GameWorld.SetDate(Season.Winter, 10, 1200);
+        Game1.locationData["Farm_Riverland"].Fish.Clear();
+        Game1.locationData["Woods"].Fish.Clear();
+        Game1.locationData["Farm_Riverland"].Fish.Add(new SpawnFishData { Id = "borrow", ItemId = "LOCATION_FISH Woods BOBBER_X BOBBER_Y WATER_DEPTH", Chance = 0.5f });
+        AddFish("Farm_Riverland", "(O)128", 10, 0.3f, "SEASON Spring Summer Fall");
+        AddFish("Woods", "(O)136", -10, 1, "SEASON Spring Summer", minLevel: 10);
+        AddFish("Woods", "(O)390", -20, 1, "SEASON Summer", minLevel: 10);
+
+        string[] pufferfish = TipsTests.Show("(O)128");
+        TipsTests.GetTips(pufferfish, "Fishing, Sunny Farm: 15% per cast, in Spring, Summer or Fall").Should().Contain("at fishing level 10: up to 21%");
+    }
+
     /// <summary>Test that nothing is available 'now' while a condition on the line isn't met, unless the change ignores it.</summary>
     [Test]
     public void NotNow()
@@ -480,6 +528,30 @@ internal class TipsTests
         Game1.locationData["Woods"].Fish.Add(new SpawnFishData { Id = "date", ItemId = "(O)129", IgnoreFishDataRequirements = true, Precedence = -101, Chance = 0.4f, Condition = "DAY_OF_MONTH 20" });
         string[] anchovy = TipsTests.Show("(O)129");
         TipsTests.GetTips(anchovy, anchovy.Single(p => p.StartsWith("Fishing, Secret Woods: "))).Should().Contain(p => p.StartsWith("with Magic Bait: ") && p.EndsWith(" now"));
+    }
+
+    /// <summary>Test the tips for a fish from another mod which is only in one part of a mine floor.</summary>
+    [Test]
+    public void PartOfMineFloor()
+    {
+        Game1.locationData["UndergroundMine"].Fish.Add(new SpawnFishData { Id = "part", ItemId = "(O)128", IgnoreFishDataRequirements = true, Precedence = -100, Chance = 0.3f, Condition = "SEASON Spring", BobberPosition = new Rectangle(0, 0, 10, 10) });
+
+        // in another season
+        string[] pufferfish = TipsTests.Show("(O)128");
+        TipsTests.GetTips(pufferfish, "Fishing, mine floor 60: 29% per cast, in Spring").Should().Contain("with Magic Bait: 29% now").And.Contain("with Pufferfish Bait: 62%");
+        GameWorld.HoldRod("magic bait");
+        RowData.Show("(O)128").Should().Contain("Fishing, mine floor 60: 29% per cast", because: "the tip must be true");
+
+        // now
+        GameWorld.HoldRod();
+        Game1.season = Season.Spring;
+        pufferfish = TipsTests.Show("(O)128");
+        TipsTests.GetTips(pufferfish, "Fishing, mine floor 60: 29% per cast, in Spring").Should().Contain("with Pufferfish Bait: 62%").And.NotContain(p => p.EndsWith(" now"), because: "the line already has the odds for now");
+
+        // with a condition which isn't met
+        Game1.season = Season.Summer;
+        Game1.locationData["UndergroundMine"].Fish[^1].Condition = "SEASON Spring, PLAYER_HAS_MAIL Current Example.Mod_Mail";
+        TipsTests.Show("(O)128").Should().Contain(p => p.StartsWith("    with Pufferfish Bait: ")).And.NotContain(p => p.EndsWith(" now"));
     }
 
     /****
@@ -693,6 +765,12 @@ internal class TipsTests
     private static double GetPercent(string text)
     {
         return double.Parse(text[..text.IndexOf('%')].Split(' ')[^1]);
+    }
+
+    /// <summary>Add a fish which ignores its usual requirements.</summary>
+    private static void AddFish(string locationId, string itemId, int precedence, float chance, string condition, int minLevel = 0)
+    {
+        Game1.locationData[locationId].Fish.Add(new SpawnFishData { Id = itemId, ItemId = itemId, Precedence = precedence, Chance = chance, Condition = condition, MinFishingLevel = minLevel, IgnoreFishDataRequirements = true });
     }
 
     /// <summary>Let the player wear a ring.</summary>

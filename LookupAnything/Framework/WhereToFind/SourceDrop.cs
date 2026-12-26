@@ -22,6 +22,9 @@ internal record SourceCondition(string Text, bool IsMet, bool IsPossible = true,
     /// <summary>Whether the <see cref="Query"/> must be false.</summary>
     public bool IsNegated { get; init; }
 
+    /// <summary>Whether this only checks which part of a place the player is in, so it's met if they go there.</summary>
+    public bool IsPlace { get; init; }
+
     /// <summary>Whether this is only met until the player gets the item once.</summary>
     public bool IsOnce { get; init; }
 
