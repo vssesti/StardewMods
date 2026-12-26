@@ -280,7 +280,7 @@ internal class GameHelper
     /// <param name="showUncaughtFish">Whether to show where to catch a fish which the player hasn't caught yet.</param>
     public FindRow GetWhereToFind(Item item, bool showUncaughtFish)
     {
-        return FindRow.Create(this.ItemFinder.Find(item, showUncaughtFish));
+        return this.ItemFinder.GetRow(item, showUncaughtFish);
     }
 
     /// <summary>Prepare to show where items can be found, so the player's first lookup isn't slow.</summary>

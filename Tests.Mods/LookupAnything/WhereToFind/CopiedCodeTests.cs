@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using StardewValley;
+using StardewValley.Buffs;
 using StardewValley.GameData.Locations;
 using StardewValley.Internal;
 using StardewValley.Locations;
@@ -79,6 +82,9 @@ internal class CopiedCodeTests
         yield return Case("Trout Derby tag", "29C0F13B07AB", Methods<FishingRod>(nameof(FishingRod.doneHoldingFish)));
         yield return Case("season and weather in a location", "BF6E4A9D7DE5", [.. Methods<GameLocation>(nameof(GameLocation.GetSeason), "LoadSeasonOverride", nameof(GameLocation.GetWeather)), .. Methods<LocationWeather>(nameof(LocationWeather.UpdateDailyWeather)), .. Methods<Game1>(nameof(Game1.getWeatherModificationsForDate))]);
         yield return Case("fish caught at once", "B42A077CBAFD", [.. typeof(BobberBar).GetConstructors(CopiedCodeTests.AnyDeclared).Where(p => !p.IsStatic), .. Methods<BobberBar>(nameof(BobberBar.update))]);
+        yield return Case("player's levels and luck", "81CB0A0881A0", [.. Methods<Farmer>("get_FishingLevel", "get_LuckLevel", "get_DailyLuck"), .. Methods<Ring>(nameof(Ring.AddEquipmentEffects)), .. Methods<Tool>(nameof(Tool.AddEquipmentEffects))]);
+        yield return Case("food and drink", "3C3C7404D2C3", [.. Methods<BuffManager>(nameof(BuffManager.Apply), nameof(BuffManager.GetValues)), .. Iterator<StardewValley.Object>(nameof(StardewValley.Object.GetFoodOrDrinkBuffs)), .. Iterator<StardewValley.Object>(nameof(StardewValley.Object.TryCreateBuffsFromData)), .. typeof(Buff).GetConstructors(CopiedCodeTests.AnyDeclared).Where(p => !p.IsStatic)]);
+        yield return Case("rod attachments", "EEB97A5FFC1D", Methods<FishingRod>(nameof(FishingRod.CanUseBait), nameof(FishingRod.CanUseTackle), nameof(FishingRod.HasCuriosityLure), nameof(FishingRod.GetBait)));
         yield return Case("secret notes", "303C6F9B4B07", [.. Methods<GameLocation>(nameof(GameLocation.tryToCreateUnseenSecretNote), nameof(GameLocation.HasUnlockedAreaSecretNotes)), .. Methods(typeof(ItemQueryResolver.DefaultResolvers), nameof(ItemQueryResolver.DefaultResolvers.SECRET_NOTE_OR_ITEM))]);
     }
 
@@ -89,6 +95,18 @@ internal class CopiedCodeTests
         string actual = CopiedCodeTests.GetFingerprint(methods);
 
         Assert.That(actual, Is.EqualTo(expected), $"The game's code for {source} changed since it was copied into the mod. Check that the mod still matches {string.Join(", ", methods.Select(p => $"{p.DeclaringType!.Name}.{p.Name}").Distinct())}.");
+    }
+
+
+    /// <summary>Test that the best daily luck is still 0.1.</summary>
+    [Test]
+    public void Unchanged_DailyLuck()
+    {
+        // The game sets this in a very long method which changes often, so only check that part.
+        List<string> code = Iterator<Game1>("_newDayAfterFade").SelectMany(CopiedCodeTests.GetInstructions).ToList();
+        int index = code.FindIndex(p => p.Contains("sharedDailyLuck"));
+        string part = string.Join("\n", code.Skip(index).Take(12));
+        Assert.That(CopiedCodeTests.GetFingerprint(part), Is.EqualTo("7DA8891C6859"), $"The game's code for the daily luck changed since it was copied into the mod:\n{part}");
     }
 
 
@@ -121,6 +139,15 @@ internal class CopiedCodeTests
             .ToArray();
     }
 
+    /// <summary>Get the code of a method which returns its values one by one. The compiler moves it into a class of its own.</summary>
+    private static MethodBase[] Iterator<T>(string name)
+    {
+        return CopiedCodeTests
+            .Methods<T>(name)
+            .Select(method => method.GetCustomAttribute<StateMachineAttribute>()!.StateMachineType.GetMethod("MoveNext", CopiedCodeTests.AnyDeclared)!)
+            .ToArray<MethodBase>();
+    }
+
     /// <summary>Get the constructors for a monster.</summary>
     private static MethodBase[] Constructors<T>()
     {
@@ -139,7 +166,14 @@ internal class CopiedCodeTests
                 text.AppendLine(instruction);
         }
 
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())))[..12];
+        return CopiedCodeTests.GetFingerprint(text.ToString());
+    }
+
+    /// <summary>Get a value which changes if a text changes.</summary>
+    /// <param name="text">The text to check.</param>
+    private static string GetFingerprint(string text)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..12];
     }
 
     /// <summary>Get the instructions in a method, with names instead of references which change each time the game is compiled.</summary>
@@ -194,7 +228,7 @@ internal class CopiedCodeTests
                     break;
             }
 
-            yield return $"{opCode.Name} {operand}";
+            yield return $"{opCode.Name} {Regex.Replace(operand, @"(?<=>d__)\d+", "")}"; // the compiler numbers these classes by their place in the file
             i += size;
         }
     }

@@ -57,7 +57,7 @@ internal class MonsterSource : IItemSource
         }
 
         // bonus gems
-        foreach (FindLine line in MonsterSource.GetBonusGems(item))
+        foreach (FindLine line in MonsterSource.GetBonusGems(item, player))
             yield return line;
     }
 
@@ -76,7 +76,34 @@ internal class MonsterSource : IItemSource
         int combatLevel = player.CombatLevel;
         if (combatLevel > habitat.MaxCombatLevel || (data is null && !habitat.ClearsDataDrops))
             yield break;
+        if (MonsterSource.GetDrop(habitat, data, item, player) is not { } drop)
+            yield break;
 
+        // get place
+        FindPlace place = habitat.Place;
+        if (combatLevel < habitat.MinCombatLevel && place is NamedPlace named)
+        {
+            string level = I18n.Item_WhereToFind_Condition_CombatLevel(level: habitat.MinCombatLevel);
+            place = named with { Needs = named.Needs != null ? I18n.List([level, named.Needs]) : level };
+        }
+
+        yield return drop.ToLine(
+            habitat.DisplayName ?? MonsterSource.GetDisplayName(data!),
+            I18n.Item_WhereToFind_Attempt_Kill(),
+            changed => MonsterSource.GetDrop(habitat, data, item, changed),
+            SourceKind.Monster,
+            player,
+            place
+        );
+    }
+
+    /// <summary>Get the combined drop from a monster which appears in a known place, if it can drop the item.</summary>
+    /// <param name="habitat">The place where the monster appears.</param>
+    /// <param name="data">The monster's raw data, if any.</param>
+    /// <param name="item">The item to find.</param>
+    /// <param name="player">The player's values.</param>
+    private static SourceDrop? GetDrop(MonsterHabitat habitat, string? data, Item item, PlayerValues player)
+    {
         // get rolls
         IEnumerable<SourceDrop> drops = habitat.GetRolls != null
             ? MonsterSource.GetDrops(habitat.GetRolls(), item, player)
@@ -92,19 +119,9 @@ internal class MonsterSource : IItemSource
 
         // combine
         SourceDrop? drop = SourceDrop.Combine(drops, onlyOnePerAttempt: false);
-        if (drop is null)
-            yield break;
-
-        // get place
-        FindPlace place = habitat.Place;
-        if (combatLevel < habitat.MinCombatLevel && place is NamedPlace named)
-        {
-            string level = I18n.Item_WhereToFind_Condition_CombatLevel(level: habitat.MinCombatLevel);
-            place = named with { Needs = named.Needs != null ? I18n.List([level, named.Needs]) : level };
-        }
-
-        drop = drop with { Chance = drop.Chance * (1 - habitat.SpecialItemShare) };
-        yield return drop.ToLine(habitat.DisplayName ?? MonsterSource.GetDisplayName(data!), I18n.Item_WhereToFind_Attempt_Kill(), place);
+        return drop is null
+            ? null
+            : drop with { Chance = drop.Chance * (1 - habitat.SpecialItemShare) };
     }
 
     /// <summary>Get the lines for a monster whose place isn't known.</summary>
@@ -113,26 +130,40 @@ internal class MonsterSource : IItemSource
     /// <param name="player">The player's values.</param>
     private static IEnumerable<FindLine> GetLines(string data, Item item, PlayerValues player)
     {
-        SourceDrop? drop = SourceDrop.Combine(MonsterSource.GetDrops(MonsterSource.GetDataRolls(data), item, player), onlyOnePerAttempt: false);
-        if (drop != null)
-            yield return drop.ToLine(MonsterSource.GetDisplayName(data), I18n.Item_WhereToFind_Attempt_Kill());
+        if (GetDrop(player) is { } drop)
+            yield return drop.ToLine(MonsterSource.GetDisplayName(data), I18n.Item_WhereToFind_Attempt_Kill(), GetDrop, SourceKind.Monster, player);
+
+        SourceDrop? GetDrop(PlayerValues values)
+        {
+            return SourceDrop.Combine(MonsterSource.GetDrops(MonsterSource.GetDataRolls(data), item, values), onlyOnePerAttempt: false);
+        }
     }
 
     /// <summary>Get the line for the gems which nearly any monster can drop after the player reached the bottom of the mines.</summary>
     /// <param name="item">The item to find.</param>
-    private static IEnumerable<FindLine> GetBonusGems(Item item)
+    /// <param name="player">The player's values.</param>
+    private static IEnumerable<FindLine> GetBonusGems(Item item, PlayerValues player)
     {
         if (item.QualifiedItemId is "(O)72" or "(O)74")
         {
             int minesDifficulty = Game1.netWorldState.Value.MinesDifficulty;
             int skullCavernDifficulty = Game1.netWorldState.Value.SkullCavesDifficulty;
             double chance = (0.001 + 0.001 * Math.Max(minesDifficulty, skullCavernDifficulty)) / 2;
+            FindOdds odds = new FindOdds.Chance(chance, I18n.Item_WhereToFind_Attempt_Kill(), IsHighest: minesDifficulty != skullCavernDifficulty);
             yield return new FindLine(
                 Name: I18n.Item_WhereToFind_Monster_AnyInMines(),
                 Places: [new NamedPlace(I18n.Item_WhereToFind_Condition_MineFloorReached(floor: 120))],
-                Odds: new FindOdds.Chance(chance, I18n.Item_WhereToFind_Attempt_Kill(), IsHighest: minesDifficulty != skullCavernDifficulty),
-                Amount: FindAmount.One
-            );
+                Odds: odds,
+                Amount: GetAmount(player)
+            )
+            {
+                Recounts = [new FindRecount(SourceKind.Monster, player, _ => odds, GetAmount)]
+            };
+
+            static FindAmount GetAmount(PlayerValues values)
+            {
+                return new FindAmount(1, values.HasMonsterCompendium ? 2 : 1);
+            }
         }
     }
 
@@ -144,7 +175,7 @@ internal class MonsterSource : IItemSource
     {
         return rolls
             .Where(roll => ItemRegistry.QualifyItemId(roll.ItemId) == item.QualifiedItemId)
-            .Select(roll => roll.ToDrop(item.QualifiedItemId, rollTwice: player.HasBurglarRing && roll.Time != MonsterRollTime.Created));
+            .Select(roll => roll.ToDrop(item.QualifiedItemId, rollTwice: player.HasBurglarRing && roll.Time != MonsterRollTime.Created, canCopy: player.HasMonsterCompendium));
     }
 
     /// <summary>Get the rolls in a monster's data.</summary>
@@ -159,7 +190,7 @@ internal class MonsterSource : IItemSource
             throw new FormatException($"Invalid monster drops '{rawDrops}'.");
 
         foreach (ItemDropData drop in DataParser.GetMonsterDrops(rawDrops))
-            yield return new MonsterRoll(drop.ItemId, drop.Probability, MonsterRollTime.Data) { Amount = new FindAmount(drop.MinDrop, drop.MaxDrop) };
+            yield return new MonsterRoll(drop.ItemId, drop.Probability, MonsterRollTime.Data) { Amount = new FindAmount(drop.MinDrop, drop.MaxDrop), IsPile = drop.MaxDrop > drop.MinDrop };
     }
 
     /// <summary>Get a monster's display name.</summary>

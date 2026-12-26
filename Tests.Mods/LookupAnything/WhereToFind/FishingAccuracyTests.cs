@@ -5,9 +5,12 @@ using Microsoft.Xna.Framework;
 using NUnit.Framework;
 using Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 using StardewValley;
+using StardewValley.Enchantments;
 using StardewValley.GameData.Locations;
 using StardewValley.Internal;
 using StardewValley.Locations;
+using StardewValley.Objects;
+using StardewValley.Tools;
 
 namespace Pathoschild.Stardew.Tests.Mods.LookupAnything.WhereToFind;
 
@@ -61,6 +64,9 @@ internal class FishingAccuracyTests
         "level 5, notes, walnuts", "level 10, Extended Family", "level 5, Qi beans, everything unlocked", "level 10, everything caught"
     ];
 
+    /// <summary>The fishing setups to test with the other ways to raise the levels and luck.</summary>
+    private static readonly string[] BonusSetups = ["level 5, best luck, charm", "level 5, food 265, drink 903", "level 5, food 279, ring 859", "level 5, Master enchantment, charm"];
+
 
     /*********
     ** Unit tests
@@ -76,40 +82,16 @@ internal class FishingAccuracyTests
     [TestCaseSource(nameof(GetGroups))]
     public void MatchesGame(int group)
     {
-        int index = 0;
-        int compared = 0;
-        foreach (string farmType in GameWorld.FarmTypes)
-        {
-            // get places
-            GameSetup.Reset();
-            GameWorld.Load(farmType);
-            FishingPlace[] places = new FishingPlaces(new SourceReader(new TestMonitor(null))).GetAll();
-            if (farmType != GameWorld.FarmTypes[0])
-                places = places.Where(p => p.IsFarm).ToArray(); // the other places are the same
-
-            // compare each one
-            foreach (FishingPlace place in places)
-            {
-                (Season Season, int Day, int Time, bool IsRaining)[] dates = FishingAccuracyTests.FestivalDates.TryGetValue(place.Location.Name, out var festivalDates)
-                    ? festivalDates
-                    : FishingAccuracyTests.Dates.Where(p => place.Location is not Railroad || p.Season != Season.Winter).ToArray();
-                for (int i = 0; i < FishingAccuracyTests.CombinationsPerPlace; i++)
-                {
-                    if (index++ % FishingAccuracyTests.Groups != group)
-                        continue;
-
-                    string setup = FishingAccuracyTests.Setups[i % FishingAccuracyTests.Setups.Length];
-                    var date = dates[(i + i / FishingAccuracyTests.Setups.Length + index / FishingAccuracyTests.CombinationsPerPlace) % dates.Length];
-                    this.Compare(farmType, place, date, setup, index);
-                    compared++;
-                }
-            }
-        }
-
-        Assert.That(compared, Is.GreaterThan(80));
-        TestContext.Out.WriteLine($"COMBINATIONS {compared}");
+        this.CompareAll(group, FishingAccuracyTests.Setups, FishingAccuracyTests.CombinationsPerPlace, firstIndex: 0);
     }
 
+    /// <summary>Test that the odds match the game's code with daily luck, the Special Charm, a food, a drink, a Lucky Ring, and the Master enchantment.</summary>
+    /// <param name="group">The group of combinations to test.</param>
+    [TestCaseSource(nameof(GetGroups))]
+    public void MatchesGame_Bonuses(int group)
+    {
+        this.CompareAll(group, FishingAccuracyTests.BonusSetups, FishingAccuracyTests.BonusSetups.Length, firstIndex: 100_000);
+    }
 
     /// <summary>Test that the odds match the game's code for locations and a farm type added by another mod.</summary>
     [Test, Category("PlacesOtherMods")]
@@ -159,6 +141,47 @@ internal class FishingAccuracyTests
     private static IEnumerable<TestCaseData> GetGroups()
     {
         return Enumerable.Range(0, FishingAccuracyTests.Groups).Select(i => new TestCaseData(i).SetCategory($"Places{i}"));
+    }
+
+    /// <summary>Compare the odds in every place, on every farm type.</summary>
+    /// <param name="group">The group of combinations to test.</param>
+    /// <param name="setups">The setups to test.</param>
+    /// <param name="combinationsPerPlace">The number of combinations to test for each place.</param>
+    /// <param name="firstIndex">The number of the first combination, which decides its random numbers.</param>
+    private void CompareAll(int group, string[] setups, int combinationsPerPlace, int firstIndex)
+    {
+        int index = firstIndex;
+        int compared = 0;
+        foreach (string farmType in GameWorld.FarmTypes)
+        {
+            // get places
+            GameSetup.Reset();
+            GameWorld.Load(farmType);
+            FishingPlace[] places = new FishingPlaces(new SourceReader(new TestMonitor(null))).GetAll();
+            if (farmType != GameWorld.FarmTypes[0])
+                places = places.Where(p => p.IsFarm).ToArray(); // the other places are the same
+
+            // compare each one
+            foreach (FishingPlace place in places)
+            {
+                (Season Season, int Day, int Time, bool IsRaining)[] dates = FishingAccuracyTests.FestivalDates.TryGetValue(place.Location.Name, out var festivalDates)
+                    ? festivalDates
+                    : FishingAccuracyTests.Dates.Where(p => place.Location is not Railroad || p.Season != Season.Winter).ToArray();
+                for (int i = 0; i < combinationsPerPlace; i++)
+                {
+                    if (index++ % FishingAccuracyTests.Groups != group)
+                        continue;
+
+                    string setup = setups[i % setups.Length];
+                    var date = dates[(i + i / setups.Length + index / combinationsPerPlace) % dates.Length];
+                    this.Compare(farmType, place, date, setup, index);
+                    compared++;
+                }
+            }
+        }
+
+        Assert.That(compared, Is.GreaterThan(combinationsPerPlace * 3));
+        TestContext.Out.WriteLine($"COMBINATIONS {compared}");
     }
 
     /// <summary>Compare the odds for every item in one place.</summary>
@@ -262,6 +285,29 @@ internal class FishingAccuracyTests
                         if (spawn.CatchLimit > -1)
                             player.fishCaught[spawn.ItemId] = [1, 1, 1];
                     }
+                    break;
+
+                case "best luck":
+                    player.team.sharedDailyLuck.Value = 0.1;
+                    break;
+
+                case "charm":
+                    player.hasSpecialCharm = true;
+                    break;
+
+                case "Master enchantment":
+                    ((FishingRod)player.CurrentTool).enchantments.Add(new MasterEnchantment());
+                    player.buffs.Dirty = true;
+                    break;
+
+                case "ring 859":
+                    player.leftRing.Value = new Ring("859");
+                    player.buffs.Dirty = true;
+                    break;
+
+                case var _ when option.StartsWith("food ") || option.StartsWith("drink "):
+                    foreach (Buff buff in ItemRegistry.Create("(O)" + option.Split(' ')[1]).GetFoodOrDrinkBuffs())
+                        player.buffs.Apply(buff);
                     break;
 
                 case var _ when option.StartsWith("level "):

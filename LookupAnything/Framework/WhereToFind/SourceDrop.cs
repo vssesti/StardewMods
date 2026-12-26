@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Pathoschild.Stardew.LookupAnything.Framework.OwnedItems;
@@ -114,24 +115,37 @@ internal record SourceDrop(string ItemId, double? Chance, FindAmount Amount, par
     /// <summary>Get the line to show for this drop.</summary>
     /// <param name="name">The display name for the source.</param>
     /// <param name="attempt">The display text for one attempt, like "per kill".</param>
+    /// <param name="recount">Get this drop again for other values of the player, or <c>null</c> if the source wouldn't give the item.</param>
+    /// <param name="kind">The kind of source.</param>
+    /// <param name="player">The player's values.</param>
     /// <param name="places">Where the source is.</param>
-    public FindLine ToLine(string name, string attempt, params FindPlace[] places)
+    public FindLine ToLine(string name, string attempt, Func<PlayerValues, SourceDrop?> recount, SourceKind kind, PlayerValues player, params FindPlace[] places)
     {
         return new FindLine(
             Name: name,
             Places: places,
-            Odds: this.Chance.HasValue
-                ? new FindOdds.Chance(this.Chance.Value, attempt)
-                : new FindOdds.Unknown(attempt),
+            Odds: this.GetOdds(attempt),
             Amount: this.Amount,
             Conditions: this.Conditions.Select(p => p.Text).ToArray()
-        );
+        )
+        {
+            Recounts = [new FindRecount(kind, player, changed => recount(changed)?.GetOdds(attempt), changed => recount(changed)?.Amount)]
+        };
     }
 
 
     /*********
     ** Private methods
     *********/
+    /// <summary>Get the odds to show for this drop.</summary>
+    /// <param name="attempt">The display text for one attempt, like "per kill".</param>
+    private FindOdds GetOdds(string attempt)
+    {
+        return this.Chance.HasValue
+            ? new FindOdds.Chance(this.Chance.Value, attempt)
+            : new FindOdds.Unknown(attempt);
+    }
+
     /// <summary>Get the display text for each condition which isn't met yet.</summary>
     /// <param name="drop">The drop to check.</param>
     private static string[] GetUnmet(SourceDrop drop)

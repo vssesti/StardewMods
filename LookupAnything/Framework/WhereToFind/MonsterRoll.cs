@@ -28,6 +28,9 @@ internal record MonsterRoll(string ItemId, double Chance, MonsterRollTime Time, 
     /// <summary>The number of items received if the roll succeeds.</summary>
     public FindAmount Amount { get; init; } = FindAmount.One;
 
+    /// <summary>Whether the amount is a single pile. The Monster Compendium copies each pile as one item.</summary>
+    public bool IsPile { get; init; }
+
     /// <summary>The share of monsters which can drop the item at all, like slimes with the right color. The Burglar's Ring doesn't change this.</summary>
     public double MonsterShare { get; init; } = 1;
 
@@ -38,16 +41,21 @@ internal record MonsterRoll(string ItemId, double Chance, MonsterRollTime Time, 
     /// <summary>Get the resulting drop.</summary>
     /// <param name="itemId">The qualified item ID.</param>
     /// <param name="rollTwice">Whether the game rolls twice.</param>
-    public SourceDrop ToDrop(string itemId, bool rollTwice)
+    /// <param name="canCopy">Whether the game can copy everything that the monster drops.</param>
+    public SourceDrop ToDrop(string itemId, bool rollTwice, bool canCopy)
     {
         double chance = Math.Clamp(this.Chance, 0, 1);
+        int? max = this.Amount.Max;
+        if (canCopy)
+            max += this.IsPile ? 1 : max;
+
         if (!rollTwice)
-            return new SourceDrop(itemId, this.MonsterShare * chance, this.Amount, this.Conditions);
+            return new SourceDrop(itemId, this.MonsterShare * chance, this.Amount with { Max = max }, this.Conditions);
 
         return new SourceDrop(
             ItemId: itemId,
             Chance: this.MonsterShare * (1 - (1 - chance) * (1 - chance)),
-            Amount: new FindAmount(chance >= 1 ? this.Amount.Min * 2 : this.Amount.Min, this.Amount.Max * 2),
+            Amount: new FindAmount(chance >= 1 ? this.Amount.Min * 2 : this.Amount.Min, max * 2),
             Conditions: this.Conditions
         );
     }

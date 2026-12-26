@@ -41,7 +41,8 @@ internal class MineFishingSourceTests
             "level 5, training rod", "level 0, curiosity lure", "level 10, curiosity lure",
             "level 5, luck 3", "level 5, magnifying glass, Qi beans",
             "level 5, target 156", "level 0, target 156, curiosity lure", "level 5, target 158", "level 5, target 161", "level 5, target 162", "level 5, target CaveJelly", "level 5, target 136",
-            "level 5, mod fish", "level 5, mod fish, rain", "level 10, mod fish, target 145", "level 5, mod fish, target 156, luck 2", "level 5, mod fish, magic bait"
+            "level 5, mod fish", "level 5, mod fish, rain", "level 10, mod fish, target 145", "level 5, mod fish, target 156, luck 2", "level 5, mod fish, magic bait",
+            "level 5, food 265, drink 903", "level 5, food 279", "level 5, mod fish, best luck, charm"
         ];
         return setups.Select((setup, i) => new TestCaseData(setup).SetCategory($"Fishing{i % 8}"));
     }
@@ -221,6 +222,19 @@ internal class MineFishingSourceTests
                 case "luck":
                     Game1.player.luckLevel.Value = int.Parse(parts[1]);
                     Game1.player.team.sharedDailyLuck.Value = 0.07;
+                    break;
+
+                case "food" or "drink":
+                    foreach (Buff buff in ItemRegistry.Create("(O)" + parts[1]).GetFoodOrDrinkBuffs())
+                        Game1.player.buffs.Apply(buff);
+                    break;
+
+                case "best":
+                    Game1.player.team.sharedDailyLuck.Value = 0.1;
+                    break;
+
+                case "charm":
+                    Game1.player.hasSpecialCharm = true;
                     break;
 
                 case "bait":

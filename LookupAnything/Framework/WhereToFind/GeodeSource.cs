@@ -117,8 +117,7 @@ internal class GeodeSource : IItemSource
     /// <param name="player">The player's values.</param>
     private static IEnumerable<FindLine> GetLines(string id, ObjectData data, Item item, PlayerValues player)
     {
-        SourceDrop? drop = SourceDrop.Combine(GeodeSource.GetDrops(id, data, player).Where(p => p.Gives(item)), onlyOnePerAttempt: true);
-        if (drop is null)
+        if (GetDrop(player) is not { } drop)
             yield break;
 
         ParsedItemData geode = ItemRegistry.GetDataOrErrorItem(ItemRegistry.type_object + id);
@@ -128,7 +127,12 @@ internal class GeodeSource : IItemSource
             "(O)791" => I18n.Item_WhereToFind_Attempt_Coconut(),
             _ => I18n.Item_WhereToFind_Attempt_Geode()
         };
-        yield return drop.ToLine(geode.DisplayName, attempt);
+        yield return drop.ToLine(geode.DisplayName, attempt, GetDrop, SourceKind.Geode, player);
+
+        SourceDrop? GetDrop(PlayerValues values)
+        {
+            return SourceDrop.Combine(GeodeSource.GetDrops(id, data, values).Where(p => p.Gives(item)), onlyOnePerAttempt: true);
+        }
     }
 
     /// <summary>Get the drops which only exist in the game's code, with their odds if the geode gives one of them.</summary>

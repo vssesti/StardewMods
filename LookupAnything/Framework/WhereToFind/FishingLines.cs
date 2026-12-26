@@ -70,7 +70,7 @@ internal static class FishingLines
             if (ignoresFestival && moments.Now != null)
                 moments = moments with { Now = moments.Now with { Festivals = moments.Now.Festivals.Except(festivals.Select(p => p.Id)).ToArray() } };
 
-            if (FishingLines.GetLine(itemId, ways, current, place, moments, catches, festival, getChance) is { } line)
+            if (FishingLines.GetLine(itemId, ways, current, place, moments, catches, festival, ignoresFestival, getChance) is { } line)
                 yield return line with { IsNow = line.IsNow && !ignoresFestival };
         }
     }
@@ -87,8 +87,9 @@ internal static class FishingLines
     /// <param name="moments">When the player can fish there.</param>
     /// <param name="catches">Everything which can be caught there based on the location data.</param>
     /// <param name="festival">The passive festival to show, or <c>null</c> for any other day.</param>
+    /// <param name="ignoresFestival">Whether the current moment leaves out a passive festival which is on now.</param>
     /// <param name="getChance">Get the chance to catch the item.</param>
-    private static FishingLine? GetLine(string itemId, CatchWay[] ways, FishingSetup current, FishingPlace place, FishingMoments moments, LocationCatches[] catches, PassiveFestival? festival, GetCatchChance getChance)
+    private static FishingLine? GetLine(string itemId, CatchWay[] ways, FishingSetup current, FishingPlace place, FishingMoments moments, LocationCatches[] catches, PassiveFestival? festival, bool ignoresFestival, GetCatchChance getChance)
     {
         ways = ways
             .Where(way => way.IsPossible && (place.Festival != null || way.Festivals.All(id => id == festival?.Id)))
@@ -109,12 +110,13 @@ internal static class FishingLines
             .ToArray();
 
         bool isTried = false;
+        bool usesMinigame = FishingLines.UsesMinigame(itemId);
         FishingSetup[] setups = FishingLines.GetSetups(ways, current).ToArray();
         foreach (Dictionary<string, bool>? assume in FishingLines.GetAssumptions(ways, setups))
         {
             foreach (FishingSetup setup in setups)
             {
-                CatchWay[] usedWays = ways.Where(way => way.AllowsSetup(setup) && way.GetConditions(setup).All(p => p.IsMetIf(assume))).ToArray();
+                CatchWay[] usedWays = GetUsedWays(setup, assume);
                 if (ways.Length > 0 && usedWays.Length == 0)
                     continue;
 
@@ -131,32 +133,84 @@ internal static class FishingLines
 
                 // get odds now, or the best odds if it's not available now
                 double chance = now ?? 0;
+                FishingMoment[] shownMoments = [moments.Now!];
                 bool isHighest = false;
                 if (chance <= 0)
                 {
                     chance = odds.Max(p => p.Chance);
+                    shownMoments = odds.Where(p => chance - p.Chance <= 0.000001).Select(p => p.Moments[0]).ToArray(); // equal odds can become different after a change
                     isHighest = chance - odds.Min(p => p.Chance) > 0.000001;
                 }
 
+                bool isAvailableNow = now is > 0 && assume is null;
                 string attempt = I18n.Item_WhereToFind_Attempt_Cast();
                 return new FishingLine(
                     new FindLine(
                         Name: I18n.Item_WhereToFind_Fishing(),
                         Places: [place.Name],
-                        Odds: usedWays.All(p => p.IsKnown)
-                            ? new FindOdds.Chance(chance, attempt, isHighest)
-                            : new FindOdds.Unknown(attempt),
-                        Amount: new FindAmount(1, FishingLines.UsesMinigame(itemId) ? setup.GetMaxFish(usedWays.Any(p => p.IsBossFish)) : 1),
+                        Odds: ToOdds(usedWays, chance, isHighest),
+                        Amount: ToAmount(usedWays, setup),
                         Conditions: [
                             .. (festival ?? place.Festival) is { } during ? [during.GetText()] : Array.Empty<string>(),
                             .. moments.GetText(odds.SelectMany(p => p.Moments).ToArray()),
                             .. FishingLines.GetConditionText(usedWays, setup),
                             .. setup.Needs
                         ]
-                    ),
+                    )
+                    {
+                        Recounts = [
+                            new FindRecount(SourceKind.Fishing, setup.Player, player => GetOdds(player, shownMoments, assume), GetAmount)
+                            {
+                                IsNow = isAvailableNow,
+                                GetOddsNow = !isAvailableNow && moments.Now != null && !ignoresFestival
+                                    ? player => GetOdds(player, [moments.Now], assumed: null) // conditions which aren't met now still aren't
+                                    : null
+                            }
+                        ]
+                    },
                     festival?.Id,
-                    IsNow: now is > 0 && assume is null && setup == (object)current
+                    IsNow: isAvailableNow && setup == (object)current
                 );
+
+                CatchWay[] GetUsedWays(FishingSetup used, IReadOnlyDictionary<string, bool>? assumed)
+                {
+                    return ways.Where(way => way.AllowsSetup(used) && way.GetConditions(used).All(p => p.IsMetIf(assumed))).ToArray();
+                }
+
+                FindOdds ToOdds(CatchWay[] used, double value, bool isHighestValue)
+                {
+                    return used.All(p => p.IsKnown)
+                        ? new FindOdds.Chance(value, attempt, isHighestValue)
+                        : new FindOdds.Unknown(attempt);
+                }
+
+                FindOdds? GetOdds(PlayerValues player, FishingMoment[] at, IReadOnlyDictionary<string, bool>? assumed)
+                {
+                    FishingSetup changed = setup with { Player = player };
+                    CatchWay[] used = GetUsedWays(changed, assumed);
+                    if (ways.Length > 0 && used.Length == 0)
+                        return null;
+
+                    double[] values = at.Select(p => getChance(changed, p, assumed) ?? 0).ToArray();
+                    double highest = values.Max();
+                    return highest > 0
+                        ? ToOdds(used, highest, isHighestValue: highest - values.Min() > 0.000001)
+                        : null;
+                }
+
+                FindAmount? GetAmount(PlayerValues player)
+                {
+                    FishingSetup changed = setup with { Player = player };
+                    CatchWay[] used = GetUsedWays(changed, assume);
+                    return ways.Length == 0 || used.Length > 0
+                        ? ToAmount(used, changed)
+                        : null;
+                }
+
+                FindAmount ToAmount(CatchWay[] used, FishingSetup usedSetup)
+                {
+                    return new FindAmount(1, usesMinigame ? usedSetup.GetMaxFish(used.Any(p => p.IsBossFish)) : 1);
+                }
             }
         }
 

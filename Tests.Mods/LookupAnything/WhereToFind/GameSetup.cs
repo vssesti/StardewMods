@@ -131,6 +131,7 @@ internal class GameSetup
         GameSetup.Set(typeof(Farmer), player, "teamRoot", new NetRoot<FarmerTeam>(new FarmerTeam()));
         GameSetup.Set(typeof(Game1), null, "_player", player);
         Game1.buffsDisplay = (BuffsDisplay)FormatterServices.GetUninitializedObject(typeof(BuffsDisplay));
+        GameSetup.Set(typeof(BuffsDisplay), Game1.buffsDisplay, "updatedIDs", new HashSet<string>());
         Game1.spawnMonstersAtNight = true;
 
         player.fishCaught.Add("(O)145", new[] { 1, 1 }); // else the next catch is the tutorial one
@@ -158,7 +159,7 @@ internal class GameSetup
     {
         List<char> characters = Enumerable.Range(' ', '~' - ' ' + 1).Select(p => (char)p).ToList();
         List<Microsoft.Xna.Framework.Rectangle> bounds = characters.Select(_ => new Microsoft.Xna.Framework.Rectangle(0, 0, 10, 20)).ToList();
-        return new SpriteFont(null, bounds, bounds, characters, lineSpacing: 20, spacing: 0, kerning: characters.Select(_ => new Vector3(0, 10, 0)).ToList(), defaultCharacter: '?');
+        return new SpriteFont(TestContent.EmptyTexture, bounds, bounds, characters, lineSpacing: 20, spacing: 0, kerning: characters.Select(_ => new Vector3(0, 10, 0)).ToList(), defaultCharacter: '?');
     }
 
 
@@ -169,7 +170,7 @@ internal class GameSetup
     private class TestContent : LocalizedContentManager
     {
         /// <summary>The empty texture to use for every texture.</summary>
-        private static readonly Texture2D EmptyTexture = TestContent.CreateTexture();
+        public static readonly Texture2D EmptyTexture = TestContent.CreateTexture();
 
         /// <summary>The loaded assets.</summary>
         private readonly Dictionary<string, object> Cache = [];

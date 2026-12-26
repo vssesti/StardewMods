@@ -41,15 +41,54 @@ internal class ItemFinder
     /// <param name="showUncaughtFish">Whether to show where to catch a fish which the player hasn't caught yet.</param>
     public FindLine[] Find(Item item, bool showUncaughtFish)
     {
-        // The game uses its shared random numbers when it creates items or checks conditions, so give it other ones.
+        return ItemFinder.WithoutSharedRandom(() => this.Find(item, showUncaughtFish, PlayerValues.FromPlayer(Game1.player)));
+    }
+
+    /// <summary>Get the row for an item, including the changes which raise the odds or amount for the current player.</summary>
+    /// <param name="item">The item to find.</param>
+    /// <param name="showUncaughtFish">Whether to show where to catch a fish which the player hasn't caught yet.</param>
+    public FindRow GetRow(Item item, bool showUncaughtFish)
+    {
+        return ItemFinder.WithoutSharedRandom(() =>
+        {
+            PlayerValues player = PlayerValues.FromPlayer(Game1.player);
+            FindLine[] lines = this.Find(item, showUncaughtFish, player);
+            return FindRow.Create(lines, new TipFinder(this.Reader, lines, item, player));
+        });
+    }
+
+    /// <summary>Run every kind of source once. The first run is slow, since .NET needs to compile the code.</summary>
+    public void Prepare()
+    {
+        foreach (string itemId in new[] { "(O)386", "(O)156", "(O)890", "(O)139", "(O)168" }) // iridium ore, Ghostfish, Qi Beans, Salmon, and Trash, which use every source and condition type
+            this.GetRow(ItemRegistry.Create(itemId), showUncaughtFish: true);
+    }
+
+
+    /*********
+    ** Private methods
+    *********/
+    /// <summary>Get the ways for a player to get an item.</summary>
+    /// <param name="item">The item to find.</param>
+    /// <param name="showUncaughtFish">Whether to show where to catch a fish which the player hasn't caught yet.</param>
+    /// <param name="player">The player's values.</param>
+    private FindLine[] Find(Item item, bool showUncaughtFish, PlayerValues player)
+    {
+        return this.Sources
+            .SelectMany(source => this.Reader.Read(source.GetType().Name, () => source.GetLines(item, showUncaughtFish, player)))
+            .ToArray();
+    }
+
+    /// <summary>Run code without changing the game's shared random numbers, which it uses when it creates items or checks conditions.</summary>
+    /// <typeparam name="T">The type of result.</typeparam>
+    /// <param name="get">Get the result.</param>
+    private static T WithoutSharedRandom<T>(Func<T> get)
+    {
         Random random = Game1.random;
         Game1.random = new Random(0);
         try
         {
-            PlayerValues player = PlayerValues.FromPlayer(Game1.player);
-            return this.Sources
-                .SelectMany(source => this.Reader.Read(source.GetType().Name, () => source.GetLines(item, showUncaughtFish, player)))
-                .ToArray();
+            return get();
         }
         finally
         {
@@ -57,17 +96,6 @@ internal class ItemFinder
         }
     }
 
-    /// <summary>Run every kind of source once. The first run is slow, since .NET needs to compile the code.</summary>
-    public void Prepare()
-    {
-        foreach (string itemId in new[] { "(O)386", "(O)156", "(O)890", "(O)139", "(O)168" }) // iridium ore, Ghostfish, Qi Beans, Salmon, and Trash, which use every source and condition type
-            FindRow.Create(this.Find(ItemRegistry.Create(itemId), showUncaughtFish: true));
-    }
-
-
-    /*********
-    ** Private methods
-    *********/
     /// <summary>Get the kinds of source to list.</summary>
     /// <param name="reader">Reads sources, and skips the ones which can't be read.</param>
     private static IItemSource[] GetSources(SourceReader reader)

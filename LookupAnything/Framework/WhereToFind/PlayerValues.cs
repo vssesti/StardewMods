@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using StardewValley;
+using StardewValley.Buffs;
 using StardewValley.Enchantments;
 using StardewValley.Tools;
 using SObject = StardewValley.Object;
@@ -80,6 +81,12 @@ internal record PlayerValues
     /// <summary>Whether the player is wearing the Burglar's Ring.</summary>
     public bool HasBurglarRing { get; init; }
 
+    /// <summary>Whether the player is wearing a Lucky Ring, whose luck is part of the <see cref="Bonus"/>.</summary>
+    public bool HasLuckyRing { get; init; }
+
+    /// <summary>Whether the player read the Monster Compendium.</summary>
+    public bool HasMonsterCompendium { get; init; }
+
     /// <summary>Whether the player carries a hoe with the Generous enchantment.</summary>
     public bool HasGenerousHoe { get; init; }
 
@@ -94,11 +101,12 @@ internal record PlayerValues
     /// <param name="player">The player.</param>
     public static PlayerValues FromPlayer(Farmer player)
     {
+        BuffEffects bonus = player.buffs.GetValues();
         return new PlayerValues
         {
             FishingSkill = player.fishingLevel.Value,
             LuckSkill = player.luckLevel.Value,
-            Bonus = new LevelBonus(player.buffs.FishingLevel, player.buffs.LuckLevel),
+            Bonus = new LevelBonus(bonus.FishingLevel.Value, bonus.LuckLevel.Value),
             Buffs = player.buffs.AppliedBuffs.ToDictionary(p => p.Key, p => new LevelBonus(p.Value.effects.FishingLevel.Value, p.Value.effects.LuckLevel.Value)),
             CombatLevel = player.CombatLevel,
 
@@ -109,9 +117,39 @@ internal record PlayerValues
                 ? RodValues.FromRod(rod)
                 : new RodValues(),
             HasBurglarRing = player.isWearingRing("526"),
+            HasLuckyRing = player.isWearingRing("859"),
+            HasMonsterCompendium = player.stats.Get("Book_Void") != 0,
             HasGenerousHoe = player.Items.OfType<Hoe>().Any(hoe => hoe.hasEnchantmentOfType<GenerousEnchantment>()),
             DeepestMineLevel = player.deepestMineLevel
         };
+    }
+
+    /// <summary>Get the bonus which the player has from some buffs.</summary>
+    /// <param name="buffIds">The buff IDs.</param>
+    public LevelBonus GetBonus(IEnumerable<string> buffIds)
+    {
+        return buffIds.Aggregate(new LevelBonus(), (sum, id) => sum + this.Buffs.GetValueOrDefault(id));
+    }
+
+    /// <summary>Get a copy with other buffs, which replace those with the same ID.</summary>
+    /// <param name="buffs">The bonus from each buff to add, by buff ID.</param>
+    public PlayerValues WithBuffs(IReadOnlyDictionary<string, LevelBonus> buffs)
+    {
+        Dictionary<string, LevelBonus> all = new(this.Buffs);
+        LevelBonus bonus = this.Bonus;
+        foreach ((string id, LevelBonus value) in buffs)
+        {
+            bonus = bonus - all.GetValueOrDefault(id) + value;
+            all[id] = value;
+        }
+        return this with { Buffs = all, Bonus = bonus };
+    }
+
+    /// <summary>Get a copy with another fishing rod in the player's hand, including the bonus from its enchantment.</summary>
+    /// <param name="rod">The fishing rod.</param>
+    public PlayerValues WithRod(RodValues rod)
+    {
+        return this with { Rod = rod, Bonus = this.Bonus - this.Rod.Bonus + rod.Bonus };
     }
 
     /// <summary>Get a copy for a player who has the fishing level that a source needs.</summary>
@@ -135,12 +173,31 @@ internal record RodValues
     /// <summary>The qualified ID for Magic Bait.</summary>
     public const string MagicBaitId = "(O)908";
 
+    /// <summary>The qualified ID for Wild Bait.</summary>
+    public const string WildBaitId = "(O)774";
+
+    /// <summary>The qualified ID for Challenge Bait.</summary>
+    public const string ChallengeBaitId = "(O)ChallengeBait";
+
 
     /*********
     ** Accessors
     *********/
     /// <summary>Whether this is a Training Rod.</summary>
     public bool IsTrainingRod { get; init; }
+
+    /// <summary>Whether the rod can hold bait.</summary>
+    public bool CanHoldBait { get; init; } = true;
+
+    /// <summary>Whether the rod can hold tackle.</summary>
+    public bool CanHoldTackle { get; init; } = true;
+
+    /// <summary>Whether the rod has the Master enchantment.</summary>
+    public bool HasMasterEnchantment { get; init; }
+
+    /// <summary>The bonus which the player gets while holding the rod.</summary>
+    /// <remarks>Derived from <see cref="Tool.AddEquipmentEffects"/>.</remarks>
+    public LevelBonus Bonus => new(Fishing: this.HasMasterEnchantment ? 1 : 0, Luck: 0);
 
     /// <summary>Whether the rod has a Curiosity Lure.</summary>
     public bool HasCuriosityLure { get; init; }
@@ -165,6 +222,9 @@ internal record RodValues
         RodValues values = new()
         {
             IsTrainingRod = rod.QualifiedItemId.Contains("TrainingRod"),
+            CanHoldBait = rod.CanUseBait(),
+            CanHoldTackle = rod.CanUseTackle(),
+            HasMasterEnchantment = rod.hasEnchantmentOfType<MasterEnchantment>(),
             HasCuriosityLure = rod.HasCuriosityLure()
         };
         return values.WithBait(rod.GetBait());
@@ -182,9 +242,31 @@ internal record RodValues
         };
     }
 
+    /// <summary>Get this rod if it can hold bait, else another one with the same attachments which can.</summary>
+    public RodValues ForBait()
+    {
+        return this.CanHoldBait ? this : this.ToBetterRod();
+    }
+
+    /// <summary>Get this rod if it can hold tackle, else another one with the same attachments which can.</summary>
+    public RodValues ForTackle()
+    {
+        return this.CanHoldTackle ? this : this.ToBetterRod();
+    }
+
     /// <summary>Get a copy which isn't a Training Rod, and which has no bait or tackle.</summary>
     public RodValues WithoutAttachments()
     {
         return this.WithBait(null) with { IsTrainingRod = false, HasCuriosityLure = false };
+    }
+
+
+    /*********
+    ** Private methods
+    *********/
+    /// <summary>Get a normal rod which can hold bait and tackle, and has the same ones as this rod.</summary>
+    private RodValues ToBetterRod()
+    {
+        return this with { IsTrainingRod = false, HasMasterEnchantment = false, CanHoldBait = true, CanHoldTackle = true };
     }
 }

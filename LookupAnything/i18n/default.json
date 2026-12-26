@@ -423,6 +423,28 @@
 
     // where to find
     "item.where-to-find.show": "show {{count}} sources",
+    "item.where-to-find.show-tips": "how to improve the odds", // a link which shows the lines below
+    "item.where-to-find.tip": "{{change}}: {{odds}}", // odds are those after the change, e.g. "with the Burglar's Ring: 15%, 1 to 2"
+    "item.where-to-find.tip-up-to": "up to {{odds}}",
+    "item.where-to-find.tip-now": "{{odds}} now", // for a source which is only available now with the change, e.g. "with Magic Bait: 26% now"
+    "item.where-to-find.better-odds": "better odds", // shown instead of the odds if they can't be calculated
+    "item.where-to-find.more-line": "More {{attempt}}: {{extra}} {{change}}", // e.g. "More per dig: 25% chance of a second one with the Generous enchantment on your hoe"
+    "item.where-to-find.change.with-a": "with a {{name}}", // e.g. "with a Curiosity Lure"
+    "item.where-to-find.change.with-a-bonus": "with a {{name}} ({{bonus}})", // e.g. "with a Lucky Ring (+1 luck)"
+    "item.where-to-find.change.with-the": "with the {{name}}", // e.g. "with the Burglar's Ring"
+    "item.where-to-find.change.fishing-skill": "at fishing level {{level}}",
+    "item.where-to-find.change.fishing-bonus": "+{{count}} fishing",
+    "item.where-to-find.change.luck-bonus": "+{{count}} luck",
+    "item.where-to-find.change.after-eating": "after eating {{name}} ({{bonus}})", // e.g. "after eating Seafoam Pudding (+4 fishing)"
+    "item.where-to-find.change.after-drinking": "after drinking {{name}} ({{bonus}})",
+    "item.where-to-find.change.after-reading": "after reading the {{name}}", // e.g. "after reading the Monster Compendium"
+    "item.where-to-find.change.rod-enchantment": "with the {{name}} enchantment on your rod ({{bonus}})", // e.g. "with the Master enchantment on your rod (+1 fishing)"
+    "item.where-to-find.change.hoe-enchantment": "with the {{name}} enchantment on your hoe", // e.g. "with the Generous enchantment on your hoe"
+    "item.where-to-find.change.best-daily-luck": "on a day with the best luck",
+    "item.where-to-find.change.needs-bait-slot": "needs a rod that holds bait",
+    "item.where-to-find.change.needs-tackle-slot": "needs a rod that holds tackle",
+    "item.where-to-find.change.extra-second-one": "{{chance}} chance of a second one",
+    "item.where-to-find.change.extra-up-to": "up to {{count}} at once",
     "item.where-to-find.entry": "{{source}}: {{details}}", // e.g. "Ghost, mine floors 51 to 79: 8.0% (1 in 13) per kill"
     "item.where-to-find.source-in-place": "{{source}}, {{place}}", // e.g. "Ghost, mine floors 51 to 79"
     "item.where-to-find.place-needs": "{{place}} ({{needs}})", // e.g. "farm at night (combat level 8)"

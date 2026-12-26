@@ -82,6 +82,56 @@ internal class MonsterSourceTests
         this.AssertMatchesGame(index);
     }
 
+    /// <summary>Test that the odds and amounts match the game's code after reading the Monster Compendium.</summary>
+    [TestCaseSource(nameof(GetHabitats))]
+    public void MatchesGame_MonsterCompendium(int index)
+    {
+        Game1.season = Season.Fall;
+        Game1.player.stats.Set("Book_Void", 1u);
+
+        this.AssertMatchesGame(index);
+    }
+
+    /// <summary>Test that the Monster Compendium copies everything 3% of the time, but only one item from a pile.</summary>
+    /// <param name="drop">The drop in the monster data, where a negative number is a pile of one to three items.</param>
+    /// <param name="itemId">The item that it gives.</param>
+    /// <param name="hasRing">Whether the player wears the Burglar's Ring.</param>
+    /// <param name="expected">The expected line.</param>
+    [TestCase("-4", "(O)382", false, "Ghost, mine floors 51 to 79: 100% per kill, 1 to 4")]
+    [TestCase("-4", "(O)382", true, "Ghost, mine floors 51 to 79: 100% per kill, 2 to 8")]
+    [TestCase("766", "(O)766", false, "Ghost, mine floors 51 to 79: 100% per kill, 1 to 2")]
+    [TestCase("766", "(O)766", true, "Ghost, mine floors 51 to 79: 100% per kill, 2 to 4")]
+    public void MatchesGame_MonsterCompendium_Amount(string drop, string itemId, bool hasRing, string expected)
+    {
+        DataLoader.Monsters(Game1.content)["Ghost"] = $"24/5/0/0/false/1000/{drop} 1/1/.01/4/2/.00/true/3/Ghost";
+        Game1.player.stats.Set("Book_Void", 1u);
+        if (hasRing)
+            Game1.player.leftRing.Value = new Ring("526");
+        RowData.Show(itemId).Should().Contain(expected);
+
+        const int kills = 60_000;
+        GameLocation location = new();
+        Game1.random = new Random(3);
+        List<int> amounts = [];
+        for (int i = 0; i < kills; i++)
+        {
+            if (i % 200 == 0)
+                location = new GameLocation();
+            Ghost ghost = new(Vector2.Zero);
+            amounts.Add(MonsterSourceTests.Kill(ghost, location).Where(p => p.ItemId == itemId).Sum(p => p.Count));
+        }
+
+        string[] range = expected.Split(", ")[^1].Split(" to ");
+        amounts.Min().Should().Be(int.Parse(range[0]));
+        amounts.Max().Should().Be(int.Parse(range[1]));
+        if (drop == "766")
+        {
+            double copied = amounts.Count(p => p > int.Parse(range[0])) / (double)kills;
+            TestContext.Out.WriteLine($"GAME Monster Compendium: {copied:P2}");
+            copied.Should().BeApproximately(0.03, 0.003);
+        }
+    }
+
     /// <summary>Test that the odds for the bonus gems match the game's code.</summary>
     [TestCase(0)]
     [TestCase(1)]

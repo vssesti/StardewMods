@@ -40,7 +40,7 @@ internal class SourceReader
     /// <typeparam name="T">The type of value to read.</typeparam>
     /// <param name="source">A name which identifies the source in the log.</param>
     /// <param name="read">Read the source.</param>
-    public T? TryRead<T>(string source, Func<T> read)
+    public T? TryRead<T>(string source, Func<T?> read)
         where T : class
     {
         try

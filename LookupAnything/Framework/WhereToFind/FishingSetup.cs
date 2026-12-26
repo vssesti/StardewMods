@@ -75,8 +75,8 @@ internal record FishingSetup(PlayerValues Player, int Depth = FishingSetup.MaxDe
     {
         return this.Rod.BaitId switch
         {
-            "(O)774" when !isBossFish => 2, // Wild Bait
-            "(O)ChallengeBait" => 3,
+            RodValues.WildBaitId when !isBossFish => 2,
+            RodValues.ChallengeBaitId => 3,
             _ => 1
         };
     }

@@ -15,6 +15,7 @@ using StardewValley.GameData.Objects;
 using StardewValley.Locations;
 using StardewValley.Monsters;
 using StardewValley.Objects;
+using StardewValley.Tools;
 
 namespace Pathoschild.Stardew.Tests.Mods.LookupAnything.WhereToFind;
 
@@ -283,6 +284,12 @@ internal class ItemFinderTests
     {
         GameWorld.Load("Beach");
         GameWorld.FindIslandWalnuts(2);
+        Game1.player.fishingLevel.Value = 5;
+        _ = GameWorld.HoldRod("bait 774").ItemId; // the game sets the ID when it's first read
+        Game1.player.leftRing.Value = new Ring("527");
+        foreach (Buff buff in ItemRegistry.Create("(O)204").GetFoodOrDrinkBuffs())
+            Game1.player.buffs.Apply(buff);
+        Game1.player.buffs.GetValues(); // the game updates the total before the player can open the lookup menu
         Game1.player.secretNotesSeen.Add(25);
         RowData.StartSpecialOrder("QiChallenge2");
         Item[] items = RowData.GetAllItemIds().Select(id => ItemRegistry.Create(id)).ToArray(); // creating an item can use random numbers, but a lookup is for an existing item
@@ -291,8 +298,10 @@ internal class ItemFinderTests
         string before = ItemFinderTests.GetState();
 
         ItemFinder finder = new(new TestMonitor(null));
+        int tips = 0;
         foreach (Item item in items)
-            finder.Find(item, showUncaughtFish: true);
+            tips += finder.GetRow(item, showUncaughtFish: true).Entries.Sum(p => p.Tips.Length);
+        tips.Should().BeGreaterThan(100);
 
         string after = ItemFinderTests.GetState();
         int changed = Enumerable.Range(0, Math.Min(before.Length, after.Length)).FirstOrDefault(i => before[i] != after[i], -1);
@@ -322,7 +331,7 @@ internal class ItemFinderTests
         // then the player's first lookup should be fast
         Item firstItem = ItemRegistry.Create("(O)168");
         timer.Restart();
-        FindRow.Create(finder.Find(firstItem, true));
+        finder.GetRow(firstItem, true);
         TestContext.Out.WriteLine($"SPEED first lookup: {timer.Elapsed.TotalMilliseconds:N1} ms");
         timer.Elapsed.TotalMilliseconds.Should().BeLessThan(100);
 
@@ -335,7 +344,7 @@ internal class ItemFinderTests
                 for (int i = 0; i < 3 && best > 10; i++)
                 {
                     Stopwatch itemTimer = Stopwatch.StartNew();
-                    FindRow.Create(finder.Find(item, true));
+                    finder.GetRow(item, true);
                     best = Math.Min(best, itemTimer.Elapsed.TotalMilliseconds);
                 }
                 return (id, best);
@@ -373,6 +382,9 @@ internal class ItemFinderTests
         return string.Join("\n",
             farmer,
             JsonConvert.SerializeObject(player.stats.Values.OrderBy(p => p.Key)),
+            string.Join(",", player.buffs.AppliedBuffs.Select(p => $"{p.Key} {p.Value.effects.FishingLevel.Value} {p.Value.effects.LuckLevel.Value} {p.Value.millisecondsDuration}")),
+            $"{player.buffs.Dirty} {player.FishingLevel} {player.LuckLevel} {player.DailyLuck} {player.CurrentToolIndex} {player.leftRing.Value?.ItemId} {player.rightRing.Value?.ItemId}",
+            string.Join(",", player.Items.OfType<FishingRod>().SelectMany(p => p.attachments).Select(p => $"{p?.QualifiedItemId} {p?.Stack}")),
             JsonConvert.SerializeObject(player.fishCaught.Pairs.OrderBy(p => p.Key)),
             string.Join(",", player.team.specialOrders.Select(p => $"{p.questKey.Value} {p.questState.Value}")),
             Game1.netWorldState.Value.LostBooksFound,

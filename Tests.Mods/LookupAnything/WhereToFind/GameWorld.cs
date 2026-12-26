@@ -147,6 +147,7 @@ internal static class GameWorld
         Game1.player.Items.Clear();
         Game1.player.Items.Add(rod);
         Game1.player.CurrentToolIndex = 0;
+        Game1.player.buffs.Dirty = true; // the game does this when the player holds another tool
 
         foreach (string option in options)
         {

@@ -26,8 +26,7 @@ internal class DiggingSource : IItemSource
         {
             // get drop
             bool isSkullCavern = floors.Area == MineArea.SkullCavern;
-            SourceDrop? drop = SourceDrop.Combine(DiggingSource.GetDrops(floors.From, isSkullCavern, player).Where(p => p.Gives(item)), onlyOnePerAttempt: true);
-            if (drop is null)
+            if (GetDrop(player) is not { } drop)
                 continue;
 
             // name the floor if it has a large effect
@@ -35,7 +34,12 @@ internal class DiggingSource : IItemSource
                 ? new MineFloors(MineArea.SkullCavern, DiggingSource.SkullCavernFloor, DiggingSource.SkullCavernFloor)
                 : floors;
 
-            yield return drop.ToLine(I18n.Item_WhereToFind_Digging(), I18n.Item_WhereToFind_Attempt_Dig(), place);
+            yield return drop.ToLine(I18n.Item_WhereToFind_Digging(), I18n.Item_WhereToFind_Attempt_Dig(), GetDrop, SourceKind.Digging, player, place);
+
+            SourceDrop? GetDrop(PlayerValues values)
+            {
+                return SourceDrop.Combine(DiggingSource.GetDrops(floors.From, isSkullCavern, values).Where(p => p.Gives(item)), onlyOnePerAttempt: true);
+            }
         }
     }
 

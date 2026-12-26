@@ -171,7 +171,13 @@ internal class FishingSource : IItemSource
             bool isSameEverywhere = places
                 .Where(p => p.IsFarm && p.SpotEntries is null)
                 .All(place => onFarm.Any(p => p.Place == place && FindRow.GetDetails(p.Line!) == details));
-            yield return best.Line! with { Places = [isSameEverywhere ? new NamedPlace(best.Place.Name.Location) : best.Place.Name] };
+            yield return isSameEverywhere
+                ? best.Line! with
+                {
+                    Places = [new NamedPlace(best.Place.Name.Location)],
+                    Recounts = onFarm.Where(p => FindRow.GetDetails(p.Line!) == details).SelectMany(p => p.Line!.Recounts).ToArray()
+                }
+                : best.Line! with { Places = [best.Place.Name] };
         }
 
         // elsewhere
@@ -200,7 +206,8 @@ internal class FishingSource : IItemSource
         {
             Places = [new NamedPlace(regionName)],
             Odds = odds,
-            Conditions = found.Where(p => p.Odds.GetType() == odds.GetType()).MinBy(p => p.Conditions.Length)!.Conditions // ignore conditions which only apply to some places
+            Conditions = found.Where(p => p.Odds.GetType() == odds.GetType()).MinBy(p => p.Conditions.Length)!.Conditions, // ignore conditions which only apply to some places
+            Recounts = found.SelectMany(p => p.Recounts).ToArray()
         };
     }
 

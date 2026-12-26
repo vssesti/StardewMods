@@ -5,9 +5,20 @@ using System.Linq;
 namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 
 /// <summary>The text which lists where to find an item.</summary>
-/// <param name="Lines">The display text for each source, from the best to the worst.</param>
-internal record FindRow(string[] Lines)
+/// <param name="Entries">Each source, from the best to the worst.</param>
+/// <param name="AmountTips">The display text for each change which only raises the amount.</param>
+internal record FindRow(FindEntry[] Entries, string[] AmountTips)
 {
+    /*********
+    ** Accessors
+    *********/
+    /// <summary>The display text for each source, from the best to the worst.</summary>
+    public string[] Lines { get; } = Entries.Select(p => p.Text).ToArray();
+
+    /// <summary>Whether there's any change which helps the player.</summary>
+    public bool HasTips => this.AmountTips.Length > 0 || this.Entries.Any(p => p.Tips.Length > 0);
+
+
     /*********
     ** Public methods
     *********/
@@ -20,16 +31,19 @@ internal record FindRow(string[] Lines)
 
     /// <summary>Build the row for a set of sources.</summary>
     /// <param name="sources">The sources which can give the item.</param>
-    public static FindRow Create(IEnumerable<FindLine> sources)
+    /// <param name="tips">Finds the changes which help the player, or <c>null</c> to leave them out.</param>
+    public static FindRow Create(IEnumerable<FindLine> sources, TipFinder? tips = null)
     {
-        string[] lines = sources
+        FindLine[] all = sources.ToArray();
+        FindEntry[] entries = all
             .Select(source => (Source: source, Details: FindRow.GetDetails(source)))
             .GroupBy(p => (p.Source.Name, p.Details))
             .Select(group => (
                 Rank: group.Max(p => FindRow.GetRank(p.Source.Odds)),
                 group.Key.Name,
                 group.Key.Details,
-                Places: FindPlace.Format(group.SelectMany(p => p.Source.Places).ToArray())
+                Places: FindPlace.Format(group.SelectMany(p => p.Source.Places).ToArray()),
+                Sources: group.Select(p => p.Source).ToArray()
             ))
             .OrderByDescending(p => p.Rank)
             .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -39,13 +53,16 @@ internal record FindRow(string[] Lines)
                 string name = p.Places != ""
                     ? I18n.Item_WhereToFind_SourceInPlace(source: p.Name, place: p.Places)
                     : p.Name;
-                return p.Details != ""
-                    ? I18n.Item_WhereToFind_Entry(source: name, details: p.Details)
-                    : name;
+                return new FindEntry(
+                    Text: p.Details != ""
+                        ? I18n.Item_WhereToFind_Entry(source: name, details: p.Details)
+                        : name,
+                    Tips: tips?.GetTips(p.Sources) ?? []
+                );
             })
             .ToArray();
 
-        return new FindRow(lines);
+        return new FindRow(entries, tips?.GetAmountLines(all) ?? []);
     }
 
     /// <summary>Get a value to sort by, where a higher value is a better source.</summary>
@@ -68,57 +85,57 @@ internal record FindRow(string[] Lines)
         string? odds = source.Odds switch
         {
             FindOdds.Certain certain => certain.Needs,
-            FindOdds.Chance chance => FindRow.GetOdds(chance),
+            FindOdds.Chance { IsHighest: true } chance => I18n.Item_WhereToFind_OddsUpTo(odds: FindRow.GetOdds(chance.Value), attempt: chance.Attempt),
+            FindOdds.Chance chance => I18n.Item_WhereToFind_Odds(odds: FindRow.GetOdds(chance.Value), attempt: chance.Attempt),
             FindOdds.AlreadyCaught => I18n.Item_WhereToFind_AlreadyCaught(),
             FindOdds.Unknown unknown => I18n.Item_WhereToFind_UnknownOdds(attempt: unknown.Attempt),
             _ => throw new NotSupportedException($"Unknown odds type '{source.Odds.GetType()}'.")
         };
 
         return I18n.List(
-            new[] { odds, FindRow.GetAmount(source.Amount) }
+            new[] { odds, source.Amount != FindAmount.One ? FindRow.GetAmount(source.Amount) : null }
                 .Concat(source.Conditions)
                 .Where(text => !string.IsNullOrEmpty(text))!
         );
     }
 
-
-    /*********
-    ** Private methods
-    *********/
-    /// <summary>Get the display text for a chance.</summary>
-    /// <param name="chance">The chance to describe.</param>
-    private static string GetOdds(FindOdds.Chance chance)
+    /// <summary>Get the display text for a chance, without the attempt.</summary>
+    /// <param name="chance">The chance to describe, as a value between 0 and 1.</param>
+    public static string GetOdds(double chance)
     {
-        decimal percent = (decimal)Math.Min(chance.Value, 1) * 100; // decimal so a value like 0.05% isn't rounded down due to a binary fraction
-        string count = Math.Round(1 / chance.Value, MidpointRounding.AwayFromZero).ToString("N0");
-
-        string text;
+        decimal percent = (decimal)Math.Min(chance, 1) * 100; // decimal so a value like 0.05% isn't rounded down due to a binary fraction
         if (percent >= 10)
-            text = I18n.Generic_Percent(percent: Math.Round(percent, MidpointRounding.AwayFromZero).ToString("0"));
-        else
-        {
-            decimal rounded = Math.Round(percent, 1, MidpointRounding.AwayFromZero);
-            text = rounded > 0
-                ? I18n.Item_WhereToFind_LowOdds(percent: rounded.ToString("0.0"), count: count)
-                : I18n.Item_WhereToFind_TinyOdds(count: count);
-        }
+            return FindRow.GetPercent(chance);
 
-        return chance.IsHighest
-            ? I18n.Item_WhereToFind_OddsUpTo(odds: text, attempt: chance.Attempt)
-            : I18n.Item_WhereToFind_Odds(odds: text, attempt: chance.Attempt);
+        string count = Math.Round(1 / chance, MidpointRounding.AwayFromZero).ToString("N0");
+        decimal rounded = Math.Round(percent, 1, MidpointRounding.AwayFromZero);
+        return rounded > 0
+            ? I18n.Item_WhereToFind_LowOdds(percent: rounded.ToString("0.0"), count: count)
+            : I18n.Item_WhereToFind_TinyOdds(count: count);
     }
 
-    /// <summary>Get the display text for the number of items received, if it should be shown.</summary>
+    /// <summary>Get the display text for a chance as a whole percentage.</summary>
+    /// <param name="chance">The chance to describe, as a value between 0 and 1.</param>
+    public static string GetPercent(double chance)
+    {
+        return I18n.Generic_Percent(percent: Math.Round((decimal)Math.Clamp(chance, 0, 1) * 100, MidpointRounding.AwayFromZero).ToString("0"));
+    }
+
+    /// <summary>Get the display text for the number of items received.</summary>
     /// <param name="amount">The amount to describe.</param>
-    private static string? GetAmount(FindAmount amount)
+    public static string GetAmount(FindAmount amount)
     {
         return amount switch
         {
-            (1, 1) => null,
             (var min, null) => I18n.Item_WhereToFind_AmountOrMore(count: min),
             (var min, { } max) => min == max
                 ? min.ToString()
-                : I18n.Generic_Range(min: min, max: max)
+                : I18n.Generic_Range(min: min, max: max).ToString()
         };
     }
 }
+
+/// <summary>A source shown in the row.</summary>
+/// <param name="Text">The display text.</param>
+/// <param name="Tips">The display text for each change which raises the odds, from the best to the worst.</param>
+internal record FindEntry(string Text, string[] Tips);

@@ -76,6 +76,33 @@ internal class DiggingSourceTests
             .ShouldMatch($"Digging, level {level}", lines);
     }
 
+    /// <summary>Test that the Generous enchantment gives a second item 25% of the time, like the row says.</summary>
+    [Test]
+    public void MatchesGame_GenerousEnchantment()
+    {
+        Hoe hoe = new();
+        hoe.enchantments.Add(new GenerousEnchantment());
+        Game1.player.Items.Add(hoe);
+        Game1.player.CurrentToolIndex = 0;
+
+        MineShaft mine = MineFloor.Create(41);
+        Game1.random = new Random(9);
+        int found = 0, doubled = 0;
+        for (int i = 0; i < 300_000; i++)
+        {
+            if (i % 5000 == 0)
+                mine = MineFloor.Create(41); // the game tracks every change to a location's debris, so reusing it gets slower
+            if (mine.debris.Count > 0)
+                mine.debris.Clear();
+            mine.checkForBuriedItem(5, 5, explosion: false, detectOnly: false, Game1.player);
+            found += mine.debris.Count > 0 ? 1 : 0;
+            doubled += mine.debris.Count > 1 ? 1 : 0;
+        }
+
+        TestContext.Out.WriteLine($"GAME Generous enchantment: {doubled / (double)found:P2} of {found}");
+        (doubled / (double)found).Should().BeApproximately(0.25, 0.01);
+    }
+
     /// <summary>Test the shown floors and conditions.</summary>
     [Test]
     public void Show()
