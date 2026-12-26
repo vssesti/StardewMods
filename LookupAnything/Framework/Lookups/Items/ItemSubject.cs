@@ -540,7 +540,12 @@ internal class ItemSubject : BaseSubject
 
         bool isForage = CommonHelper.IsItemId(crop.whichForageCrop.Value, allowZero: false) && crop.fullyGrown.Value; // show crop fields for growing mixed seeds
 
-        // add next-harvest field
+        // add next-harvest fields
+        if (isSeed && HarvestForecast.GetForSeed(this.Target) is { } seedForecast)
+        {
+            foreach (ICustomField field in this.GetHarvestFields(seedForecast, isSeed))
+                yield return field;
+        }
         if (!isSeed && !isForage)
         {
             // get next harvest
@@ -626,6 +631,29 @@ internal class ItemSubject : BaseSubject
 
             yield return new GenericField(I18n.Crop_Fertilized(), I18n.List(appliedFertilizers));
         }
+    }
+
+    /// <summary>Get the custom fields for a crop's next harvest and the harvests left.</summary>
+    /// <param name="forecast">The harvest forecast for the crop.</param>
+    /// <param name="isSeed">Whether the crop being displayed is for an unplanted seed.</param>
+    private IEnumerable<ICustomField> GetHarvestFields(HarvestForecast forecast, bool isSeed)
+    {
+        // next harvest
+        SDate date = SDate.Now().AddDays(forecast.DaysLeft);
+        string relativeDate = this.GetRelativeDateStr(forecast.DaysLeft);
+        string summary = forecast.Status switch
+        {
+            HarvestStatus.NotInSeason => I18n.Crop_Harvest_OutOfSeason(season: I18n.GetSeasonName(Game1.getFarm().GetSeason())),
+            HarvestStatus.TooLate => I18n.Crop_Harvest_TooLate(date: this.Stringify(date)),
+            _ when isSeed => I18n.Crop_Harvest_IfPlantedToday(date: this.Stringify(date), relativeDate: relativeDate),
+            _ when forecast.DaysLeft == 0 => I18n.Generic_Now(),
+            _ => $"{this.Stringify(date)} ({relativeDate})"
+        };
+        yield return new GenericField(I18n.Crop_Harvest(), summary);
+
+        // harvests left
+        if (forecast.HarvestsLeft is { } left)
+            yield return new GenericField(I18n.Crop_HarvestsLeft(), I18n.Crop_HarvestsLeft_Summary(count: left.Count, season: I18n.GetSeasonName(left.LastSeason)));
     }
 
     /// <summary>Get the fertilizer item IDs applied to a dirt tile.</summary>

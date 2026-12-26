@@ -323,6 +323,7 @@
     // labels
     "crop.summary": "Crop",
     "crop.harvest": "Harvest",
+    "crop.harvests-left": "Harvests left",
     "crop.fertilized": "Fertilized",
     "crop.watered": "Watered",
 
@@ -336,7 +337,10 @@
     "crop.summary.foraging-xp": "gives +{{amount}} foraging XP per harvest",
     "crop.summary.seasons": "grows in {{seasons}}",
     "crop.summary.sells-for": "sells for {{price}}",
+    "crop.harvest.if-planted-today": "{{date}} ({{relativeDate}}), if planted today",
+    "crop.harvest.out-of-season": "can't grow outside in {{season}}",
     "crop.harvest.too-late": "too late in the season for the next harvest (would be on {{date}})",
+    "crop.harvests-left.summary": "{{count}} until the end of {{season}}",
 
 
     /*********

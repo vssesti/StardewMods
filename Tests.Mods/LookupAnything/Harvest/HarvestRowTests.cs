@@ -1,0 +1,114 @@
+using System.Collections.Generic;
+using FluentAssertions;
+using NUnit.Framework;
+using StardewValley;
+using StardewValley.TerrainFeatures;
+
+namespace Pathoschild.Stardew.Tests.Mods.LookupAnything.Harvest;
+
+/// <summary>Tests the harvest rows which the lookup window shows for seeds and planted crops.</summary>
+[TestFixture]
+internal class HarvestRowTests
+{
+    /*********
+    ** Fields
+    *********/
+    private const string Blueberry = "481";
+    private const string CactusSeeds = "802";
+    private const string Coffee = "433";
+    private const string Corn = "487";
+    private const string Parsnip = "472";
+    private const string SpringSeeds = "495";
+    private const string Strawberry = "745";
+
+
+    /*********
+    ** Unit tests
+    *********/
+    [SetUp]
+    public void SetUp()
+    {
+        HarvestWorld.Reset();
+    }
+
+    [OneTimeTearDown]
+    public void TearDown()
+    {
+        HarvestWorld.Reset();
+    }
+
+    /****
+    ** Seeds
+    ****/
+    /// <summary>Test the rows for a seed in the inventory.</summary>
+    [TestCase(Blueberry, Season.Summer, 1, "Summer 14 (in 13 days), if planted today", "4 until the end of Summer")]
+    [TestCase(Corn, Season.Summer, 1, "Summer 15 (in 14 days), if planted today", "11 until the end of Fall")]
+    [TestCase(Coffee, Season.Spring, 1, "Spring 11 (in 10 days), if planted today", "23 until the end of Summer")]
+    [TestCase(Parsnip, Season.Spring, 1, "Spring 5 (in 4 days), if planted today", null)]
+    [TestCase(SpringSeeds, Season.Spring, 1, "Spring 8 (in 7 days), if planted today", null)]
+    [TestCase(CactusSeeds, Season.Winter, 20, "Spring 4 in year 2 (in 12 days), if planted today", null)] // grows in all seasons
+    [TestCase(Blueberry, Season.Summer, 16, "too late in the season for the next harvest (would be on Fall 1)", null)]
+    [TestCase(Blueberry, Season.Spring, 10, "can't grow outside in Spring", null)]
+    [TestCase("770", Season.Spring, 1, null, null)] // Mixed Seeds
+    [TestCase("MixedFlowerSeeds", Season.Spring, 1, null, null)]
+    [TestCase("251", Season.Spring, 1, null, null)] // Tea Sapling
+    [TestCase("258", Season.Summer, 1, null, null)] // the fruit, not the seed
+    public void Seed(string itemId, Season season, int day, string? harvest, string? harvestsLeft)
+    {
+        HarvestWorld.SetDate(season, day);
+
+        AssertRows(HarvestWorld.LookUpItem("(O)" + itemId), harvest, harvestsLeft);
+    }
+
+    /// <summary>Test that the new rows for a seed are above its other rows.</summary>
+    [Test]
+    public void Seed_ShowsItsHarvestFirst()
+    {
+        HarvestWorld.SetDate(Season.Summer, 1);
+
+        HarvestWorld.LookUpItem("(O)" + Blueberry).Keys.Should().StartWith(new[] { "Harvest", "Harvests left", "Crop" });
+    }
+
+    /// <summary>Test that a seed counts the player's profession.</summary>
+    [Test]
+    public void Seed_CountsAgriculturist()
+    {
+        Game1.player.professions.Add(Farmer.agriculturist);
+        HarvestWorld.SetDate(Season.Spring, 13);
+
+        AssertRows(HarvestWorld.LookUpItem("(O)" + Strawberry), "Spring 20 (in 7 days), if planted today", "3 until the end of Spring");
+    }
+
+    /// <summary>Test that a seed only uses the player's place if it always grows there. It's always summer in the desert, but not on the farm.</summary>
+    [TestCase("greenhouse", "Spring 5 in year 2 (in 13 days), if planted today")]
+    [TestCase("island house", "Spring 5 in year 2 (in 13 days), if planted today")]
+    [TestCase("desert", "can't grow outside in Winter")]
+    [TestCase("shop", "can't grow outside in Winter")]
+    public void Seed_UsesThePlaceWhereItGrows(string place, string harvest)
+    {
+        HarvestWorld.SetDate(Season.Winter, 20);
+        HarvestWorld.SetLocation(place switch
+        {
+            "greenhouse" => HarvestWorld.CreateLocation(isOutdoors: false, isGreenhouse: true),
+            "island house" => HarvestWorld.CreateLocation(isOutdoors: false, contextId: "Island"),
+            "desert" => HarvestWorld.CreateLocation(isOutdoors: true, contextId: "Desert"),
+            _ => HarvestWorld.CreateLocation(isOutdoors: false)
+        });
+
+        AssertRows(HarvestWorld.LookUpItem("(O)" + Blueberry), harvest, null);
+    }
+
+
+    /*********
+    ** Private methods
+    *********/
+    /// <summary>Assert the harvest rows.</summary>
+    /// <param name="rows">The rows which the window shows.</param>
+    /// <param name="harvest">The expected text for the next harvest, or <c>null</c> if there should be no such row.</param>
+    /// <param name="harvestsLeft">The expected text for the harvests left, or <c>null</c> if there should be no such row.</param>
+    private static void AssertRows(Dictionary<string, string> rows, string? harvest, string? harvestsLeft)
+    {
+        rows.GetValueOrDefault("Harvest").Should().Be(harvest);
+        rows.GetValueOrDefault("Harvests left").Should().Be(harvestsLeft);
+    }
+}
