@@ -47,16 +47,21 @@ internal record HarvestForecast(HarvestStatus Status, int DaysLeft, HarvestsLeft
         if (!seed.HasTypeObject() || !Crop.TryGetData(seed.ItemId, out CropData? data))
             return null;
 
-        // seeds are often bought or sorted away from the field, so only a place where they always grow counts instead of the farm
-        GameLocation here = Game1.currentLocation;
-        GameLocation place = here.SeedsIgnoreSeasonsHere() || here.InIslandContext()
-            ? here
-            : Game1.getFarm();
-
+        GameLocation place = HarvestForecast.GetPlaceForSeeds();
         if (HarvestForecast.HasSeasonLimit(place) && data.Seasons?.Contains(place.GetSeason()) != true)
             return new HarvestForecast(HarvestStatus.NotInSeason, 0);
 
         return HarvestForecast.GetForecast(HarvestForecast.Plant(seed.ItemId), data, place);
+    }
+
+    /// <summary>Get the location where the player is assumed to plant a seed.</summary>
+    /// <remarks>Seeds are often bought or sorted away from the field, so only a place where they always grow counts instead of the farm.</remarks>
+    public static GameLocation GetPlaceForSeeds()
+    {
+        GameLocation here = Game1.currentLocation;
+        return here.SeedsIgnoreSeasonsHere() || here.InIslandContext()
+            ? here
+            : Game1.getFarm();
     }
 
     /// <summary>Get the forecast for a planted crop, or <c>null</c> if it doesn't grow any further.</summary>

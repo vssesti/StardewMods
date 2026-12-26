@@ -634,7 +634,7 @@ internal class ItemSubject : BaseSubject
         string relativeDate = this.GetRelativeDateStr(forecast.DaysLeft);
         string summary = forecast.Status switch
         {
-            HarvestStatus.NotInSeason => I18n.Crop_Harvest_OutOfSeason(season: I18n.GetSeasonName(Game1.getFarm().GetSeason())),
+            HarvestStatus.NotInSeason => I18n.Crop_Harvest_OutOfSeason(season: I18n.GetSeasonName(HarvestForecast.GetPlaceForSeeds().GetSeason())),
             HarvestStatus.TooLate => I18n.Crop_Harvest_TooLate(date: this.Stringify(date)),
             _ when isSeed => I18n.Crop_Harvest_IfPlantedToday(date: this.Stringify(date), relativeDate: relativeDate),
             _ when forecast.DaysLeft == 0 => I18n.Generic_Now(),

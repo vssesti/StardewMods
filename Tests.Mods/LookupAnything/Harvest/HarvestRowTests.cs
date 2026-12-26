@@ -82,6 +82,7 @@ internal class HarvestRowTests
     /// <summary>Test that a seed only uses the player's place if it always grows there. It's always summer in the desert, but not on the farm.</summary>
     [TestCase("greenhouse", "Spring 5 in year 2 (in 13 days), if planted today")]
     [TestCase("island house", "Spring 5 in year 2 (in 13 days), if planted today")]
+    [TestCase("outdoor island map from another mod", "can't grow outside in Summer")] // it's always summer there
     [TestCase("desert", "can't grow outside in Winter")]
     [TestCase("shop", "can't grow outside in Winter")]
     public void Seed_UsesThePlaceWhereItGrows(string place, string harvest)
@@ -91,11 +92,12 @@ internal class HarvestRowTests
         {
             "greenhouse" => HarvestWorld.CreateLocation(isOutdoors: false, isGreenhouse: true),
             "island house" => HarvestWorld.CreateLocation(isOutdoors: false, contextId: "Island"),
+            "outdoor island map from another mod" => HarvestWorld.CreateLocation(isOutdoors: true, contextId: "Island"),
             "desert" => HarvestWorld.CreateLocation(isOutdoors: true, contextId: "Desert"),
             _ => HarvestWorld.CreateLocation(isOutdoors: false)
         });
 
-        AssertRows(HarvestWorld.LookUpItem("(O)" + Blueberry), harvest, null);
+        AssertRows(HarvestWorld.LookUpItem("(O)" + (place.StartsWith("outdoor") ? Parsnip : Blueberry)), harvest, null);
     }
 
     /****

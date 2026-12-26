@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using FluentAssertions;
 using NUnit.Framework;
 using Pathoschild.Stardew.LookupAnything.Framework;
 using StardewValley;
+using StardewValley.Logging;
 using StardewValley.TerrainFeatures;
 
 namespace Pathoschild.Stardew.Tests.Mods.LookupAnything.Harvest;
@@ -143,8 +145,24 @@ internal class HarvestForecastTests
     {
         HarvestWorld.AddTestCrop(growthDays: 10, regrowDays: 5, "258", Season.Spring);
         Game1.cropData[HarvestWorld.TestSeed].HarvestItemId = "(BC)12";
+        Item seed = ItemRegistry.Create("(O)" + HarvestWorld.TestSeed);
 
-        Describe(HarvestForecast.GetForSeed(ItemRegistry.Create("(O)" + HarvestWorld.TestSeed))).Should().Be("Spring 11, 4 until Spring");
+        FieldInfo field = typeof(Game1).GetField("log", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object? oldLog = field.GetValue(null);
+        RecordingLogger log = new();
+        field.SetValue(null, log);
+        try
+        {
+            Describe(HarvestForecast.GetForSeed(seed)).Should().Be("Spring 11, 4 until Spring");
+            log.Messages.Should().BeEmpty();
+
+            HarvestWorld.Plant(HarvestWorld.TestSeed);
+            log.Messages.Should().ContainSingle(because: "the game should log its warning here, else this test proves nothing");
+        }
+        finally
+        {
+            field.SetValue(null, oldLog);
+        }
     }
 
     /// <summary>Test that a forecast changes neither the crop, the world, nor the random numbers.</summary>
@@ -190,5 +208,22 @@ internal class HarvestForecastTests
         if (forecast.HarvestsLeft is { } left)
             parts.Add($"{left.Count} until {left.LastSeason}");
         return string.Join(", ", parts);
+    }
+
+
+    /*********
+    ** Private types
+    *********/
+    /// <summary>Records what the game logs.</summary>
+    private class RecordingLogger : IGameLogger
+    {
+        /// <summary>The logged messages.</summary>
+        public List<string> Messages { get; } = [];
+
+        public void Verbose(string message) => this.Messages.Add(message);
+        public void Debug(string message) => this.Messages.Add(message);
+        public void Info(string message) => this.Messages.Add(message);
+        public void Warn(string message) => this.Messages.Add(message);
+        public void Error(string error, Exception? exception) => this.Messages.Add(error);
     }
 }
