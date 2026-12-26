@@ -184,7 +184,7 @@ internal class ItemSubject : BaseSubject
         }
 
         // crop fields
-        foreach (ICustomField field in this.GetCropFields(this.FromDirt, this.FromCrop ?? this.SeedForCrop, obj, isSeed))
+        foreach (ICustomField field in this.GetCropFields(this.FromDirt, this.FromCrop ?? this.SeedForCrop, obj, isSeed: !isCrop)) // a planted crop's product can be a seed too
             yield return field;
 
         // indoor pot crop
@@ -541,26 +541,17 @@ internal class ItemSubject : BaseSubject
         bool isForage = CommonHelper.IsItemId(crop.whichForageCrop.Value, allowZero: false) && crop.fullyGrown.Value; // show crop fields for growing mixed seeds
 
         // add next-harvest fields
-        if (isSeed && HarvestForecast.GetForSeed(this.Target) is { } seedForecast)
+        if (!isForage)
         {
-            foreach (ICustomField field in this.GetHarvestFields(seedForecast, isSeed))
-                yield return field;
-        }
-        if (!isSeed && !isForage)
-        {
-            // get next harvest
-            SDate nextHarvest = data.GetNextHarvest();
+            HarvestForecast? forecast = isSeed
+                ? HarvestForecast.GetForSeed(this.Target)
+                : HarvestForecast.GetForCrop(crop);
 
-            // generate field
-            string summary;
-            if (data.CanHarvestNow)
-                summary = I18n.Generic_Now();
-            else if (!Game1.currentLocation.SeedsIgnoreSeasonsHere() && !data.Seasons.Contains(nextHarvest.Season))
-                summary = I18n.Crop_Harvest_TooLate(date: this.Stringify(nextHarvest));
-            else
-                summary = $"{this.Stringify(nextHarvest)} ({this.GetRelativeDateStr(nextHarvest)})";
-
-            yield return new GenericField(I18n.Crop_Harvest(), summary);
+            if (forecast != null)
+            {
+                foreach (ICustomField field in this.GetHarvestFields(forecast, isSeed))
+                    yield return field;
+            }
         }
 
         // crop summary

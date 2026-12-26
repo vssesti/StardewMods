@@ -98,6 +98,126 @@ internal class HarvestRowTests
         AssertRows(HarvestWorld.LookUpItem("(O)" + Blueberry), harvest, null);
     }
 
+    /****
+    ** Planted crops
+    ****/
+    /// <summary>Test the rows for a crop which was just planted on the farm.</summary>
+    [TestCase(Blueberry, Season.Summer, 1, "Summer 14 (in 13 days)", "4 until the end of Summer")]
+    [TestCase(Corn, Season.Summer, 1, "Summer 15 (in 14 days)", "11 until the end of Fall")]
+    [TestCase(Coffee, Season.Spring, 1, "Spring 11 (in 10 days)", "23 until the end of Summer")]
+    [TestCase(Parsnip, Season.Spring, 1, "Spring 5 (in 4 days)", null)]
+    [TestCase(SpringSeeds, Season.Spring, 1, "Spring 8 (in 7 days)", null)]
+    [TestCase(Blueberry, Season.Summer, 16, "too late in the season for the next harvest (would be on Fall 1)", null)]
+    public void PlantedCrop(string seedId, Season season, int day, string harvest, string? harvestsLeft)
+    {
+        HarvestWorld.SetDate(season, day);
+        HarvestWorld.Plant(seedId);
+
+        AssertRows(HarvestWorld.LookUpCrop(), harvest, harvestsLeft);
+    }
+
+    /// <summary>Test the rows for a crop which had its first harvest before.</summary>
+    [TestCase(15, 3, "Summer 18 (in 3 days)", "3 until the end of Summer")]
+    [TestCase(17, 1, "Summer 18 (tomorrow)", "3 until the end of Summer")]
+    [TestCase(22, 0, "now", "2 until the end of Summer")]
+    [TestCase(26, 4, "too late in the season for the next harvest (would be on Fall 2)", null)] // picked today
+    public void PlantedCrop_CountsFromToday(int day, int daysToRegrow, string harvest, string? harvestsLeft)
+    {
+        HarvestWorld.SetDate(Season.Summer, day);
+        Crop crop = HarvestWorld.Plant(Blueberry).crop;
+        crop.growCompletely();
+        crop.fullyGrown.Value = true;
+        crop.dayOfCurrentPhase.Value = daysToRegrow;
+
+        AssertRows(HarvestWorld.LookUpCrop(), harvest, harvestsLeft);
+    }
+
+    /// <summary>Test that a crop in the greenhouse or in a garden pot indoors has no season limit, wherever the player is.</summary>
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void PlantedCropIndoors_HasNoLimit(bool inPot, bool isPlayerThere)
+    {
+        HarvestWorld.SetDate(Season.Fall, 20);
+        GameLocation building = HarvestWorld.CreateLocation(isOutdoors: false, isGreenhouse: !inPot);
+        if (inPot)
+            HarvestWorld.PlantInPot(Blueberry, building);
+        else
+            HarvestWorld.Plant(Blueberry, building);
+        if (isPlayerThere)
+            HarvestWorld.SetLocation(building);
+
+        AssertRows(inPot ? HarvestWorld.LookUpPotCrop(building) : HarvestWorld.LookUpCrop(building), "Winter 5 (in 13 days)", null);
+    }
+
+    /// <summary>Test that a crop on the farm keeps its season limit while the player is in the greenhouse.</summary>
+    [Test]
+    public void PlantedCrop_UsesItsOwnPlace()
+    {
+        HarvestWorld.SetDate(Season.Summer, 16);
+        HarvestWorld.Plant(Blueberry);
+        HarvestWorld.PlantInPot(Blueberry, HarvestWorld.CreateLocation(isOutdoors: false));
+        HarvestWorld.SetLocation(HarvestWorld.CreateLocation(isOutdoors: false, isGreenhouse: true));
+
+        AssertRows(HarvestWorld.LookUpCrop(), "too late in the season for the next harvest (would be on Fall 1)", null);
+    }
+
+    /// <summary>Test that a crop in a garden pot outdoors has the season limit of its place.</summary>
+    [Test]
+    public void PlantedCropInAPotOutdoors_HasALimit()
+    {
+        HarvestWorld.SetDate(Season.Summer, 15);
+        HarvestWorld.PlantInPot(Blueberry, HarvestWorld.Farm);
+
+        AssertRows(HarvestWorld.LookUpPotCrop(HarvestWorld.Farm), "Summer 28 (in 13 days)", "1 until the end of Summer");
+    }
+
+    /// <summary>Test that a crop dies in the season which it skips, even if the date is in a season in which it grows.</summary>
+    [Test]
+    public void PlantedCrop_CannotSkipASeason()
+    {
+        HarvestWorld.AddTestCrop(growthDays: 40, regrowDays: -1, "258", Season.Spring, Season.Fall);
+        HarvestWorld.SetDate(Season.Spring, 20);
+        HarvestWorld.Plant(HarvestWorld.TestSeed);
+
+        AssertRows(HarvestWorld.LookUpCrop(), "too late in the season for the next harvest (would be on Fall 4)", null);
+    }
+
+    /// <summary>Test that a planted crop shows its own rows if its product is a seed too, either for itself or for another crop.</summary>
+    [TestCase(HarvestWorld.TestSeed)]
+    [TestCase(Corn)]
+    public void PlantedCropWhichProducesSeeds_ShowsItsOwnRows(string product)
+    {
+        Game1.player.professions.Add(Farmer.agriculturist);
+        HarvestWorld.AddTestCrop(growthDays: 10, regrowDays: 5, product, Season.Spring);
+        HarvestWorld.SetDate(Season.Spring, 3);
+        HarvestWorld.Plant(HarvestWorld.TestSeed);
+
+        Dictionary<string, string> rows = HarvestWorld.LookUpCrop();
+
+        AssertRows(rows, "Spring 12 (in 9 days)", "4 until the end of Spring");
+        rows["Crop"].Should().Contain("harvest after 9 days, then every 5 days").And.Contain("grows in Spring");
+        rows.Should().ContainKeys("Watered", "Fertilized");
+    }
+
+    /// <summary>Test the planted crops which don't grow any further.</summary>
+    [Test]
+    public void PlantedCrop_WithoutHarvestRows()
+    {
+        HoeDirt soil = HarvestWorld.Plant(Blueberry);
+        soil.crop.Kill();
+        AssertRows(HarvestWorld.LookUpCrop(), null, null);
+        HarvestWorld.LookUpCrop()["Crop"].Should().Be("This crop is dead.");
+
+        soil = HarvestWorld.Plant(Blueberry);
+        soil.crop.netSeedIndex.Value = "RemovedMod_Seeds";
+        AssertRows(HarvestWorld.LookUpCrop(), null, null);
+
+        soil.crop = new Crop(true, Crop.forageCrop_springOnionID, 5, 5, HarvestWorld.Farm);
+        AssertRows(HarvestWorld.LookUpCrop(), null, null);
+    }
+
 
     /*********
     ** Private methods
