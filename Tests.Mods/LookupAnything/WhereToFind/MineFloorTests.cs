@@ -42,7 +42,7 @@ internal class MineFloorTests
 
         Game1.netWorldState.Value.MinesDifficulty = 1; // mark the monsters which only appear in the normal version
         Game1.netWorldState.Value.SkullCavesDifficulty = 1;
-        MonsterHabitat[] habitats = MonsterHabitats.GetAll().ToArray();
+        MonsterHabitat[] habitats = MonsterHabitats.GetAll(Game1.player.CombatLevel).ToArray();
 
         // read real floors
         HashSet<(string Monster, MineArea Area, int Floor, bool IsDangerous)> found = [];
@@ -131,7 +131,7 @@ internal class MineFloorTests
     {
         GameSetup.Reset();
 
-        string[] listed = MonsterHabitats.GetAll().Select(p => p.Monster).Except(["Haunted Skull", "Stick Bug", "Prismatic Slime"]).ToArray(); // not in the data
+        string[] listed = MonsterHabitats.GetAll(Game1.player.CombatLevel).Select(p => p.Monster).Except(["Haunted Skull", "Stick Bug", "Prismatic Slime"]).ToArray(); // not in the data
 
         DataLoader.Monsters(Game1.content).Keys.Should().BeEquivalentTo(listed.Concat(MonsterHabitats.Unavailable).Distinct());
     }

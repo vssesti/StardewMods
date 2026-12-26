@@ -30,19 +30,19 @@ internal class MonsterSource : IItemSource
     }
 
     /// <inheritdoc />
-    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish)
+    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish, PlayerValues player)
     {
         Dictionary<string, string> allData = DataLoader.Monsters(Game1.content);
 
         // monsters which appear in a known place
         HashSet<string> known = [.. MonsterHabitats.Unavailable];
-        foreach (IGrouping<string, MonsterHabitat> habitats in MonsterHabitats.GetAll().GroupBy(p => p.Monster))
+        foreach (IGrouping<string, MonsterHabitat> habitats in MonsterHabitats.GetAll(player.CombatLevel).GroupBy(p => p.Monster))
         {
             string name = habitats.Key;
             string? data = allData.GetValueOrDefault(name);
             known.Add(name);
 
-            foreach (FindLine line in this.Reader.Read($"monster '{name}'", () => habitats.SelectMany(habitat => MonsterSource.GetLines(habitat, data, item))))
+            foreach (FindLine line in this.Reader.Read($"monster '{name}'", () => habitats.SelectMany(habitat => MonsterSource.GetLines(habitat, data, item, player))))
                 yield return line;
         }
 
@@ -52,7 +52,7 @@ internal class MonsterSource : IItemSource
             if (data is null || known.Contains(name))
                 continue;
 
-            foreach (FindLine line in this.Reader.Read($"monster '{name}'", () => MonsterSource.GetLines(data, item)))
+            foreach (FindLine line in this.Reader.Read($"monster '{name}'", () => MonsterSource.GetLines(data, item, player)))
                 yield return line;
         }
 
@@ -69,24 +69,25 @@ internal class MonsterSource : IItemSource
     /// <param name="habitat">The place where the monster appears.</param>
     /// <param name="data">The monster's raw data, if any.</param>
     /// <param name="item">The item to find.</param>
-    private static IEnumerable<FindLine> GetLines(MonsterHabitat habitat, string? data, Item item)
+    /// <param name="player">The player's values.</param>
+    private static IEnumerable<FindLine> GetLines(MonsterHabitat habitat, string? data, Item item, PlayerValues player)
     {
         // skip if unavailable
-        int combatLevel = Game1.player.CombatLevel;
+        int combatLevel = player.CombatLevel;
         if (combatLevel > habitat.MaxCombatLevel || (data is null && !habitat.ClearsDataDrops))
             yield break;
 
         // get rolls
         IEnumerable<SourceDrop> drops = habitat.GetRolls != null
-            ? MonsterSource.GetDrops(habitat.GetRolls(), item)
+            ? MonsterSource.GetDrops(habitat.GetRolls(), item, player)
             : [];
         if (data != null)
         {
             MonsterRoll[] rolls = MonsterSource.GetDataRolls(data).ToArray();
             if (!habitat.ClearsDataDrops)
-                drops = drops.Concat(MonsterSource.GetDrops(rolls, item));
-            else if (MonsterSource.HasBurglarRing())
-                drops = drops.Concat(MonsterSource.GetDrops(rolls.Select(p => p with { Time = MonsterRollTime.Created }), item)); // only gets the second roll
+                drops = drops.Concat(MonsterSource.GetDrops(rolls, item, player));
+            else if (player.HasBurglarRing)
+                drops = drops.Concat(MonsterSource.GetDrops(rolls.Select(p => p with { Time = MonsterRollTime.Created }), item, player)); // only gets the second roll
         }
 
         // combine
@@ -109,9 +110,10 @@ internal class MonsterSource : IItemSource
     /// <summary>Get the lines for a monster whose place isn't known.</summary>
     /// <param name="data">The monster's raw data.</param>
     /// <param name="item">The item to find.</param>
-    private static IEnumerable<FindLine> GetLines(string data, Item item)
+    /// <param name="player">The player's values.</param>
+    private static IEnumerable<FindLine> GetLines(string data, Item item, PlayerValues player)
     {
-        SourceDrop? drop = SourceDrop.Combine(MonsterSource.GetDrops(MonsterSource.GetDataRolls(data), item), onlyOnePerAttempt: false);
+        SourceDrop? drop = SourceDrop.Combine(MonsterSource.GetDrops(MonsterSource.GetDataRolls(data), item, player), onlyOnePerAttempt: false);
         if (drop != null)
             yield return drop.ToLine(MonsterSource.GetDisplayName(data), I18n.Item_WhereToFind_Attempt_Kill());
     }
@@ -137,12 +139,12 @@ internal class MonsterSource : IItemSource
     /// <summary>Get the drops from a set of rolls which give an item.</summary>
     /// <param name="rolls">The rolls.</param>
     /// <param name="item">The item to find.</param>
-    private static IEnumerable<SourceDrop> GetDrops(IEnumerable<MonsterRoll> rolls, Item item)
+    /// <param name="player">The player's values.</param>
+    private static IEnumerable<SourceDrop> GetDrops(IEnumerable<MonsterRoll> rolls, Item item, PlayerValues player)
     {
-        bool hasRing = MonsterSource.HasBurglarRing();
         return rolls
             .Where(roll => ItemRegistry.QualifyItemId(roll.ItemId) == item.QualifiedItemId)
-            .Select(roll => roll.ToDrop(item.QualifiedItemId, rollTwice: hasRing && roll.Time != MonsterRollTime.Created));
+            .Select(roll => roll.ToDrop(item.QualifiedItemId, rollTwice: player.HasBurglarRing && roll.Time != MonsterRollTime.Created));
     }
 
     /// <summary>Get the rolls in a monster's data.</summary>
@@ -165,11 +167,5 @@ internal class MonsterSource : IItemSource
     private static string GetDisplayName(string data)
     {
         return ArgUtility.Get(data.Split('/'), Monster.index_displayName);
-    }
-
-    /// <summary>Get whether the player is wearing the Burglar's Ring.</summary>
-    private static bool HasBurglarRing()
-    {
-        return Game1.player.isWearingRing("526");
     }
 }

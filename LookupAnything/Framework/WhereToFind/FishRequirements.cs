@@ -63,7 +63,7 @@ internal record FishRequirements(int Difficulty, TimeRange[] Times, bool InRain,
     /// <param name="canUseTrainingRod">Whether the location data allows a Training Rod, or <c>null</c> if it depends on the difficulty.</param>
     public bool CanUseRod(FishingSetup setup, bool? canUseTrainingRod)
     {
-        return !setup.IsTrainingRod || (canUseTrainingRod ?? this.Difficulty < 50);
+        return !setup.Rod.IsTrainingRod || (canUseTrainingRod ?? this.Difficulty < 50);
     }
 
     /// <summary>Get the chance for the fish to bite before any changes for the location.</summary>
@@ -75,11 +75,11 @@ internal record FishRequirements(int Difficulty, TimeRange[] Times, bool InRain,
         double chance = this.Chance;
         chance -= Math.Max(0, this.MaxDepth - setup.Depth) * this.DepthMultiplier * this.Chance;
         chance += setup.FishingLevel / 50d;
-        if (setup.IsTrainingRod)
+        if (setup.Rod.IsTrainingRod)
             chance *= 1.1;
         chance = Math.Min(chance, 0.9);
 
-        if (chance < 0.25 && setup.HasCuriosityLure)
+        if (chance < 0.25 && setup.Rod.HasCuriosityLure)
         {
             const double max = 0.25;
             const double min = 0.08;

@@ -130,10 +130,11 @@ internal class LocationCatches
 
     /// <summary>Get the ways to catch an item, starting with those which the game tries first.</summary>
     /// <param name="itemId">The qualified item ID.</param>
-    public IEnumerable<CatchWay> GetWays(string itemId)
+    /// <param name="player">The player's values.</param>
+    public IEnumerable<CatchWay> GetWays(string itemId, PlayerValues player)
     {
         return this.Entries
-            .SelectMany(entry => entry.GetWays(itemId))
+            .SelectMany(entry => entry.GetWays(itemId, player))
             .OrderBy(p => p.Spawn.Precedence);
     }
 
@@ -334,11 +335,11 @@ internal class LocationCatches
         if (!isTried)
             return null;
 
-        if (!this.Cache.TryGetValue((setup.TargetId, setup.Tries), out Dictionary<double[], Distribution>? cache))
-            this.Cache[(setup.TargetId, setup.Tries)] = cache = new(new NumbersComparer());
+        if (!this.Cache.TryGetValue((setup.Rod.TargetId, setup.Tries), out Dictionary<double[], Distribution>? cache))
+            this.Cache[(setup.Rod.TargetId, setup.Tries)] = cache = new(new NumbersComparer());
         double[] cacheKey = key.ToArray();
         if (!cache.TryGetValue(cacheKey, out Distribution? odds))
-            cache[cacheKey] = odds = new Distribution(CatchOdds.Calculate(entries, setup.TargetId, setup.Tries));
+            cache[cacheKey] = odds = new Distribution(CatchOdds.Calculate(entries, setup.Rod.TargetId, setup.Tries));
         return odds;
     }
 
@@ -510,18 +511,19 @@ internal class LocationCatches
 
         /// <summary>Get the ways in which this entry can catch an item.</summary>
         /// <param name="itemId">The qualified item ID.</param>
-        public IEnumerable<CatchWay> GetWays(string itemId)
+        /// <param name="player">The player's values.</param>
+        public IEnumerable<CatchWay> GetWays(string itemId, PlayerValues player)
         {
             foreach ((SpawnItem item, _, FishRequirements? requirements) in this.Items)
             {
                 if (item.ItemId == itemId)
-                    yield return this.GetWay(itemId, item, requirements, null);
+                    yield return this.GetWay(itemId, item, requirements, null, player);
             }
 
             foreach (Borrowed borrowed in this.BorrowedItems)
             {
-                foreach (CatchWay way in borrowed.Catches.GetWays(itemId))
-                    yield return this.GetWay(itemId, null, this.GetBorrowedRequirements(itemId), (way, borrowed.Depth));
+                foreach (CatchWay way in borrowed.Catches.GetWays(itemId, player))
+                    yield return this.GetWay(itemId, null, this.GetBorrowedRequirements(itemId), (way, borrowed.Depth), player);
             }
         }
 
@@ -637,14 +639,14 @@ internal class LocationCatches
                 : 0;
             if (this.Spawn.UseFishCaughtSeededRandom)
                 chance = seed < chance ? 1 : 0;
-            chance *= conditions.Chance;
+            chance *= conditions.GetChance(setup.Player);
             if (chance <= 0)
             {
                 key.Add(-1);
                 return new EntryCatch(null, key);
             }
 
-            bool isTarget = this.Spawn.ItemId == setup.TargetId;
+            bool isTarget = this.Spawn.ItemId == setup.Rod.TargetId;
             (string, double)[] items = new (string, double)[this.Items.Length];
             for (int i = 0; i < items.Length; i++)
             {
@@ -692,10 +694,11 @@ internal class LocationCatches
         /// <param name="item">The item in this entry, if it isn't borrowed.</param>
         /// <param name="requirements">The item's requirements in <c>Data/Fish</c>, if any.</param>
         /// <param name="inner">The way to catch the item in the location from which it's borrowed and the fixed depth to use there, if any.</param>
-        private CatchWay GetWay(string itemId, SpawnItem? item, FishRequirements? requirements, (CatchWay Way, int? Depth)? inner)
+        /// <param name="player">The player's values.</param>
+        private CatchWay GetWay(string itemId, SpawnItem? item, FishRequirements? requirements, (CatchWay Way, int? Depth)? inner, PlayerValues player)
         {
             bool isLimitReached = this.IsLimitReached(itemId);
-            bool isRandomChance = this.Modifiers.Any(p => p.Conditions.Chance < 1 || p.Modifier.RandomAmount?.Count > 0);
+            bool isRandomChance = this.Modifiers.Any(p => p.Conditions.GetChance(player) < 1 || p.Modifier.RandomAmount?.Count > 0);
 
             return new CatchWay(
                 this.Spawn,
@@ -824,8 +827,8 @@ internal class LocationCatches
         {
             if (this.LastChance?.Setup != (object)setup || this.Modifiers.Length > 0)
             {
-                bool isTarget = this.Spawn.ItemId == setup.TargetId; // the game also applies the bait bonus if both are null, i.e. an entry with several items and no targeted bait
-                double chance = this.Spawn.GetChance(setup.HasCuriosityLure, Game1.player.DailyLuck, Game1.player.LuckLevel, (value, _, mode) => this.ApplyModifiers(value, mode, moment, assume), isTarget);
+                bool isTarget = this.Spawn.ItemId == setup.Rod.TargetId; // the game also applies the bait bonus if both are null, i.e. an entry with several items and no targeted bait
+                double chance = this.Spawn.GetChance(setup.Rod.HasCuriosityLure, setup.Player.DailyLuck, setup.Player.LuckLevel, (value, _, mode) => this.ApplyModifiers(value, mode, moment, assume), isTarget);
                 this.LastChance = (setup, Math.Clamp(chance, 0, 1));
             }
             return this.LastChance.Value.Chance;
@@ -853,7 +856,7 @@ internal class LocationCatches
 
             double chance = requirements.GetChance(setup, this.Spawn.CuriosityLureBuff, isTarget);
             if (this.Spawn.ApplyDailyLuck)
-                chance += Game1.player.DailyLuck;
+                chance += setup.Player.DailyLuck;
             return Math.Clamp(this.ApplyModifiers((float)chance, this.Spawn.ChanceModifierMode, moment, assume), 0, 1);
         }
 

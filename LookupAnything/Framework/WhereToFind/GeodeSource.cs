@@ -29,13 +29,13 @@ internal class GeodeSource : IItemSource
     }
 
     /// <inheritdoc />
-    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish)
+    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish, PlayerValues player)
     {
         foreach ((string id, ObjectData data) in Game1.objectData)
         {
             if (GeodeSource.IsGeode(id, data))
             {
-                foreach (FindLine line in this.Reader.Read($"geode '{id}'", () => GeodeSource.GetLines(id, data, item)))
+                foreach (FindLine line in this.Reader.Read($"geode '{id}'", () => GeodeSource.GetLines(id, data, item, player)))
                     yield return line;
             }
         }
@@ -56,7 +56,8 @@ internal class GeodeSource : IItemSource
     /// <summary>Get everything a geode can contain.</summary>
     /// <param name="id">The geode's unqualified item ID.</param>
     /// <param name="data">The geode's object data.</param>
-    public static IEnumerable<SourceDrop> GetDrops(string id, ObjectData data)
+    /// <param name="player">The player's values.</param>
+    public static IEnumerable<SourceDrop> GetDrops(string id, ObjectData data, PlayerValues player)
     {
         double left = 1;
 
@@ -76,7 +77,7 @@ internal class GeodeSource : IItemSource
             {
                 SpawnConditions spawn = SpawnConditions.Read(drop.Condition, drop.SetFlagOnPickup);
                 SourceCondition[] conditions = spawn.GetAll();
-                double chance = Math.Clamp(drop.Chance, 0, 1) * spawn.Chance;
+                double chance = Math.Clamp(drop.Chance, 0, 1) * spawn.GetChance(player);
 
                 double passed = 0;
                 foreach (SpawnItem item in SpawnItems.GetItems(drop))
@@ -101,7 +102,7 @@ internal class GeodeSource : IItemSource
         }
 
         // default drops
-        foreach (SourceDrop drop in GeodeSource.GetDefaultDrops(id, Game1.player.deepestMineLevel))
+        foreach (SourceDrop drop in GeodeSource.GetDefaultDrops(id, player.DeepestMineLevel))
             yield return drop with { Chance = drop.Chance * left };
     }
 
@@ -113,9 +114,10 @@ internal class GeodeSource : IItemSource
     /// <param name="id">The geode's unqualified item ID.</param>
     /// <param name="data">The geode's object data.</param>
     /// <param name="item">The item to find.</param>
-    private static IEnumerable<FindLine> GetLines(string id, ObjectData data, Item item)
+    /// <param name="player">The player's values.</param>
+    private static IEnumerable<FindLine> GetLines(string id, ObjectData data, Item item, PlayerValues player)
     {
-        SourceDrop? drop = SourceDrop.Combine(GeodeSource.GetDrops(id, data).Where(p => p.Gives(item)), onlyOnePerAttempt: true);
+        SourceDrop? drop = SourceDrop.Combine(GeodeSource.GetDrops(id, data, player).Where(p => p.Gives(item)), onlyOnePerAttempt: true);
         if (drop is null)
             yield break;
 

@@ -46,8 +46,9 @@ internal class ItemFinder
         Game1.random = new Random(0);
         try
         {
+            PlayerValues player = PlayerValues.FromPlayer(Game1.player);
             return this.Sources
-                .SelectMany(source => this.Reader.Read(source.GetType().Name, () => source.GetLines(item, showUncaughtFish)))
+                .SelectMany(source => this.Reader.Read(source.GetType().Name, () => source.GetLines(item, showUncaughtFish, player)))
                 .ToArray();
         }
         finally

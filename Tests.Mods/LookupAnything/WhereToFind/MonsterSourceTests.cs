@@ -54,7 +54,7 @@ internal class MonsterSourceTests
     [Test]
     public void AllHabitatsTested()
     {
-        MonsterSourceTests.GetHabitats().Count().Should().BeGreaterThanOrEqualTo(MonsterHabitats.GetAll().Count());
+        MonsterSourceTests.GetHabitats().Count().Should().BeGreaterThanOrEqualTo(MonsterHabitats.GetAll(Game1.player.CombatLevel).Count());
     }
 
     /// <summary>Test that the odds match the game's code in spring, with a Slime Hutch.</summary>
@@ -118,11 +118,11 @@ internal class MonsterSourceTests
     private void AssertMatchesGame(int index)
     {
         // get habitat
-        MonsterHabitat? habitat = MonsterHabitats.GetAll().ElementAtOrDefault(index);
+        MonsterHabitat? habitat = MonsterHabitats.GetAll(Game1.player.CombatLevel).ElementAtOrDefault(index);
         if (habitat is null)
             Assert.Ignore("There are fewer habitats than test cases.");
         Game1.player.combatLevel.Value = Math.Clamp(10, habitat.MinCombatLevel, habitat.MaxCombatLevel);
-        habitat = MonsterHabitats.GetAll().ElementAt(index); // update for the new combat level
+        habitat = MonsterHabitats.GetAll(Game1.player.CombatLevel).ElementAt(index); // update for the new combat level
 
         // get lines
         string name = habitat.DisplayName ?? DataLoader.Monsters(Game1.content)[habitat.Monster].Split('/')[Monster.index_displayName];

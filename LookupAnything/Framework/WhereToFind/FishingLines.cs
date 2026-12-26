@@ -202,9 +202,10 @@ internal static class FishingLines
 
             foreach (FishingSetup setup in way.RequireMagicBait ? [plain.WithMagicBait()] : rods)
             {
+                FishingSetup needed = setup with { Depth = depth };
                 yield return level > current.FishingLevel
-                    ? setup with { Depth = depth, FishingLevel = level, Needs = [.. setup.Needs, I18n.Item_WhereToFind_Condition_FishingLevel(level: level)] }
-                    : setup with { Depth = depth };
+                    ? needed.WithFishingLevel(level)
+                    : needed;
             }
         }
     }

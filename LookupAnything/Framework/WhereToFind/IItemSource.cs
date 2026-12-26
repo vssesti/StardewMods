@@ -13,5 +13,6 @@ internal interface IItemSource
     /// <summary>Get the ways to get an item from this kind of source.</summary>
     /// <param name="item">The item to find.</param>
     /// <param name="showUncaughtFish">Whether to show where to catch a fish which the player hasn't caught yet.</param>
-    IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish);
+    /// <param name="player">The player's values.</param>
+    IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish, PlayerValues player);
 }

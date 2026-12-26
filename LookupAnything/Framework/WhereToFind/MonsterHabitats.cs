@@ -29,8 +29,9 @@ internal static class MonsterHabitats
     ** Public methods
     *********/
     /// <summary>Get everywhere that the game's monsters appear.</summary>
+    /// <param name="combatLevel">The player's combat level.</param>
     /// <remarks>Derived from <see cref="StardewValley.Locations.MineShaft.getMonsterForThisLevel"/>, <see cref="Farm.spawnGroundMonsterOffScreen"/>, <see cref="Farm.spawnFlyingMonstersOffScreen"/>, and the other places which create monsters.</remarks>
-    public static IEnumerable<MonsterHabitat> GetAll()
+    public static IEnumerable<MonsterHabitat> GetAll(int combatLevel)
     {
         NamedPlace farm = new(
             I18n.Item_WhereToFind_Place_FarmAtNight(),
@@ -115,8 +116,8 @@ internal static class MonsterHabitats
         // golems
         yield return new("Stone Golem", Mines(31, 39));
         yield return new("Stone Golem", DangerousMines(15, 29));
-        yield return new("Wilderness Golem", farm, WildernessGolemDrops);
-        yield return new("Iridium Golem", farm with { Name = I18n.Item_WhereToFind_Place_WildernessFarmAtNight() }, IridiumGolemDrops) { DisplayName = I18n.Item_WhereToFind_Monster_IridiumGolem(), MinCombatLevel = 9 };
+        yield return new("Wilderness Golem", farm, () => WildernessGolemDrops(combatLevel));
+        yield return new("Iridium Golem", farm with { Name = I18n.Item_WhereToFind_Place_WildernessFarmAtNight() }, () => IridiumGolemDrops(combatLevel)) { DisplayName = I18n.Item_WhereToFind_Monster_IridiumGolem(), MinCombatLevel = 9 };
 
         // ghosts and undead
         yield return new("Ghost", NormalMines(51, 79), GhostDrops);
@@ -397,19 +398,21 @@ internal static class MonsterHabitats
     }
 
     /// <summary>Get the drops for a Wilderness Golem.</summary>
-    private static IEnumerable<MonsterRoll> WildernessGolemDrops()
+    /// <param name="combatLevel">The player's combat level.</param>
+    private static IEnumerable<MonsterRoll> WildernessGolemDrops(int combatLevel)
     {
         return [
-            .. AnyGolemDrops(),
+            .. AnyGolemDrops(combatLevel),
             new("(H)40", 0.0001, MonsterRollTime.Killed),
             new("273", 0.9999 * 0.0825, MonsterRollTime.Killed, InSeason(Season.Spring)) { Amount = new(2, 5) }
         ];
     }
 
     /// <summary>Get the drops for an Iridium Golem.</summary>
-    private static IEnumerable<MonsterRoll> IridiumGolemDrops()
+    /// <param name="combatLevel">The player's combat level.</param>
+    private static IEnumerable<MonsterRoll> IridiumGolemDrops(int combatLevel)
     {
-        foreach (MonsterRoll roll in AnyGolemDrops())
+        foreach (MonsterRoll roll in AnyGolemDrops(combatLevel))
             yield return roll;
 
         yield return new("337", 0.03, MonsterRollTime.Created);
@@ -439,14 +442,15 @@ internal static class MonsterHabitats
     }
 
     /// <summary>Get the drops for either golem on the farm.</summary>
+    /// <param name="combatLevel">The player's combat level.</param>
     /// <remarks>Derived from the <see cref="RockGolem"/> constructor.</remarks>
-    private static IEnumerable<MonsterRoll> AnyGolemDrops()
+    private static IEnumerable<MonsterRoll> AnyGolemDrops(int combatLevel)
     {
-        yield return new("749", 0.05, MonsterRollTime.Created, HasCombatLevel(5));
-        yield return new("770", 0.2, MonsterRollTime.Created, HasCombatLevel(5));
-        yield return new("386", 0.01, MonsterRollTime.Created, HasCombatLevel(10));
-        yield return new("386", 0.01, MonsterRollTime.Created, HasCombatLevel(10));
-        yield return new("74", 0.001, MonsterRollTime.Created, HasCombatLevel(10));
+        yield return new("749", 0.05, MonsterRollTime.Created, HasCombatLevel(5, combatLevel));
+        yield return new("770", 0.2, MonsterRollTime.Created, HasCombatLevel(5, combatLevel));
+        yield return new("386", 0.01, MonsterRollTime.Created, HasCombatLevel(10, combatLevel));
+        yield return new("386", 0.01, MonsterRollTime.Created, HasCombatLevel(10, combatLevel));
+        yield return new("74", 0.001, MonsterRollTime.Created, HasCombatLevel(10, combatLevel));
     }
 
     /****
@@ -460,9 +464,10 @@ internal static class MonsterHabitats
 
     /// <summary>Get a condition which is met at a combat level.</summary>
     /// <param name="level">The minimum combat level.</param>
-    private static SourceCondition HasCombatLevel(int level)
+    /// <param name="combatLevel">The player's combat level.</param>
+    private static SourceCondition HasCombatLevel(int level, int combatLevel)
     {
-        return new(I18n.Item_WhereToFind_Condition_CombatLevel(level: level), IsMet: Game1.player.CombatLevel >= level);
+        return new(I18n.Item_WhereToFind_Condition_CombatLevel(level: level), IsMet: combatLevel >= level);
     }
 
     /// <summary>Get a condition which is met in one season.</summary>

@@ -66,14 +66,20 @@ internal record WeatherCondition(ConditionPlace Place, bool InRain, bool InSun);
 /// <param name="IsNegated">Whether the condition is met without the festival.</param>
 internal record FestivalCondition(string Id, bool NeedsOpen, bool IsNegated);
 
+/// <summary>A condition which is randomly true.</summary>
+/// <param name="Chance">The chance that the random check passes, before any luck.</param>
+/// <param name="AddsDailyLuck">Whether to add the player's daily luck to the chance.</param>
+/// <param name="IsNegated">Whether the condition is met if the check fails.</param>
+internal record RandomCondition(double Chance, bool AddsDailyLuck, bool IsNegated);
+
 /// <summary>The conditions for a spawn entry in the game data, split into the parts which affect how its odds are shown.</summary>
-/// <param name="Chance">The chance that random conditions are true.</param>
+/// <param name="Randoms">The conditions which are randomly true.</param>
 /// <param name="Seasons">The conditions for the season.</param>
 /// <param name="Weather">The conditions for the weather.</param>
 /// <param name="Times">The times when the entry is available, or empty for any time.</param>
 /// <param name="Festivals">The conditions for passive festivals.</param>
 /// <param name="Others">Any other conditions.</param>
-internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, WeatherCondition[] Weather, TimeRange[] Times, FestivalCondition[] Festivals, SourceCondition[] Others)
+internal record SpawnConditions(RandomCondition[] Randoms, SeasonCondition[] Seasons, WeatherCondition[] Weather, TimeRange[] Times, FestivalCondition[] Festivals, SourceCondition[] Others)
 {
     /*********
     ** Fields
@@ -99,7 +105,7 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
         if (condition != null && places is { IsExact: true })
             condition = Regex.Replace(condition, @"\bPLAYER_(LOCATION_(?:CONTEXT|NAME|UNIQUE_NAME)) Current\b", "$1 Here", RegexOptions.IgnoreCase); // the player would be in that location
 
-        SpawnConditions result = new(1, [], [], [], [], []);
+        SpawnConditions result = new([], [], [], [], [], []);
         if (GameStateQuery.IsImmutablyTrue(condition))
             return result;
         if (GameStateQuery.IsImmutablyFalse(condition))
@@ -120,10 +126,7 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
             switch (query[0].ToUpperInvariant())
             {
                 case "RANDOM" when double.TryParse(ArgUtility.Get(query, 1), NumberStyles.Float, CultureInfo.InvariantCulture, out double chance):
-                    if (query.Skip(2).Any(option => option.EqualsIgnoreCase("@addDailyLuck")))
-                        chance += Game1.player.DailyLuck;
-                    chance = Math.Clamp(chance, 0, 1);
-                    result = result with { Chance = result.Chance * (negated ? 1 - chance : chance) };
+                    result = result with { Randoms = [.. result.Randoms, new RandomCondition(chance, AddsDailyLuck: query.Skip(2).Any(option => option.EqualsIgnoreCase("@addDailyLuck")), IsNegated: negated)] };
                     break;
 
                 case "SEASON":
@@ -166,6 +169,19 @@ internal record SpawnConditions(double Chance, SeasonCondition[] Seasons, Weathe
         }
 
         return result;
+    }
+
+    /// <summary>Get the chance that every random condition is true.</summary>
+    /// <param name="player">The player's values.</param>
+    public double GetChance(PlayerValues player)
+    {
+        double total = 1;
+        foreach (RandomCondition random in this.Randoms)
+        {
+            double chance = Math.Clamp(random.Chance + (random.AddsDailyLuck ? player.DailyLuck : 0), 0, 1);
+            total *= random.IsNegated ? 1 - chance : chance;
+        }
+        return total;
     }
 
     /// <summary>Get all conditions, compared to the current date, time, and weather.</summary>

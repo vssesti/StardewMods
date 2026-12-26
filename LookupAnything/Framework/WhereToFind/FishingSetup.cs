@@ -1,13 +1,12 @@
 using StardewValley;
-using StardewValley.Tools;
 
 namespace Pathoschild.Stardew.LookupAnything.Framework.WhereToFind;
 
-/// <summary>Everything about the player and rod which affects fishing odds.</summary>
-/// <param name="FishingLevel">The fishing level, including buffs.</param>
+/// <summary>Everything which affects fishing odds in one place, except when the player fishes there.</summary>
+/// <param name="Player">The player's values.</param>
 /// <param name="Depth">The distance between the bobber and the nearest land.</param>
 /// <param name="Needs">The display text for each thing the player needs for this setup which they don't have now.</param>
-internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth, params string[] Needs)
+internal record FishingSetup(PlayerValues Player, int Depth = FishingSetup.MaxDepth, params string[] Needs)
 {
     /*********
     ** Fields
@@ -15,85 +14,70 @@ internal record FishingSetup(int FishingLevel, int Depth = FishingSetup.MaxDepth
     /// <summary>The highest distance from land which the game counts.</summary>
     public const int MaxDepth = 5;
 
-    /// <summary>The qualified ID for Magic Bait.</summary>
-    private const string MagicBaitId = "(O)908";
-
 
     /*********
     ** Accessors
     *********/
-    /// <summary>Whether the player uses a Training Rod.</summary>
-    public bool IsTrainingRod { get; init; }
+    /// <summary>The fishing level, including any bonus.</summary>
+    public int FishingLevel => this.Player.FishingLevel;
 
-    /// <summary>Whether the rod has a Curiosity Lure.</summary>
-    public bool HasCuriosityLure { get; init; }
-
-    /// <summary>The qualified item ID for the bait, if any.</summary>
-    public string? BaitId { get; init; }
-
-    /// <summary>The bait's internal name, or an empty string if there's no bait.</summary>
-    public string BaitName { get; init; } = "";
-
-    /// <summary>The qualified ID of the fish which the bait targets, if any.</summary>
-    public string? TargetId { get; init; }
+    /// <summary>The fishing rod.</summary>
+    public RodValues Rod => this.Player.Rod;
 
     /// <summary>Whether this is a normal rod without bait or tackle which affects the odds.</summary>
-    public bool IsPlainRod => !this.IsTrainingRod && !this.HasCuriosityLure && this.Tries == 1;
+    public bool IsPlainRod => !this.Rod.IsTrainingRod && !this.Rod.HasCuriosityLure && this.Tries == 1;
 
     /// <summary>Whether the rod has Magic Bait.</summary>
-    public bool HasMagicBait => this.BaitId == FishingSetup.MagicBaitId;
+    public bool HasMagicBait => this.Rod.BaitId == RodValues.MagicBaitId;
 
     /// <summary>The number of times that the game tries each catch.</summary>
-    public int Tries => this.BaitId is null or "(O)685" ? 1 : 2;
+    public int Tries => this.Rod.BaitId is null or "(O)685" ? 1 : 2;
 
 
     /*********
     ** Public methods
     *********/
-    /// <summary>Get the setup for the rod that the player is holding, or a rod without bait or tackle if they aren't holding one.</summary>
-    /// <param name="player">The player.</param>
-    public static FishingSetup FromPlayer(Farmer player)
-    {
-        FishingSetup setup = new(player.FishingLevel);
-        if (player.CurrentTool is not FishingRod rod)
-            return setup;
-
-        StardewValley.Object? bait = rod.GetBait();
-        return setup with
-        {
-            IsTrainingRod = rod.QualifiedItemId.Contains("TrainingRod"),
-            HasCuriosityLure = rod.HasCuriosityLure(),
-            BaitId = bait?.QualifiedItemId,
-            BaitName = bait?.Name ?? "",
-            TargetId = bait is { QualifiedItemId: "(O)SpecificBait", preservedParentSheetIndex.Value: { } fishId } ? ItemRegistry.type_object + fishId : null
-        };
-    }
-
     /// <summary>Get this setup with a normal rod that has no bait or tackle.</summary>
     public FishingSetup WithPlainRod()
     {
-        return new FishingSetup(this.FishingLevel, this.Depth, this.IsTrainingRod ? [.. this.Needs, I18n.Item_WhereToFind_Condition_NotTrainingRod()] : this.Needs);
-    }
-
-    /// <summary>Get the highest number of fish caught at once in the fishing minigame.</summary>
-    /// <param name="isBossFish">Whether the fish is a legendary one.</param>
-    public int GetMaxFish(bool isBossFish)
-    {
-        return this.BaitId switch
+        return this with
         {
-            "(O)774" when !isBossFish => 2, // Wild Bait
-            "(O)ChallengeBait" => 3,
-            _ => 1
+            Player = this.Player with { Rod = this.Rod.WithoutAttachments() },
+            Needs = this.Rod.IsTrainingRod ? [.. this.Needs, I18n.Item_WhereToFind_Condition_NotTrainingRod()] : this.Needs
         };
     }
 
     /// <summary>Get this setup with a rod that only has Magic Bait.</summary>
     public FishingSetup WithMagicBait()
     {
-        return this.WithPlainRod() with
+        FishingSetup plain = this.WithPlainRod();
+        return plain with
         {
-            BaitId = FishingSetup.MagicBaitId,
-            Needs = [.. this.Needs, I18n.Item_WhereToFind_Condition_WithBait(name: ItemRegistry.GetDataOrErrorItem(FishingSetup.MagicBaitId).DisplayName)]
+            Player = plain.Player with { Rod = plain.Rod with { BaitId = RodValues.MagicBaitId } },
+            Needs = [.. this.Needs, I18n.Item_WhereToFind_Condition_WithBait(name: ItemRegistry.GetDataOrErrorItem(RodValues.MagicBaitId).DisplayName)]
+        };
+    }
+
+    /// <summary>Get this setup for a player with a higher fishing level.</summary>
+    /// <param name="level">The fishing level that the player needs.</param>
+    public FishingSetup WithFishingLevel(int level)
+    {
+        return this with
+        {
+            Player = this.Player.WithFishingLevel(level),
+            Needs = [.. this.Needs, I18n.Item_WhereToFind_Condition_FishingLevel(level: level)]
+        };
+    }
+
+    /// <summary>Get the highest number of fish caught at once in the fishing minigame.</summary>
+    /// <param name="isBossFish">Whether the fish is a legendary one.</param>
+    public int GetMaxFish(bool isBossFish)
+    {
+        return this.Rod.BaitId switch
+        {
+            "(O)774" when !isBossFish => 2, // Wild Bait
+            "(O)ChallengeBait" => 3,
+            _ => 1
         };
     }
 }

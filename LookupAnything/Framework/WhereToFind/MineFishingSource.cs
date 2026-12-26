@@ -45,7 +45,7 @@ internal class MineFishingSource : IItemSource
     }
 
     /// <inheritdoc />
-    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish)
+    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish, PlayerValues player)
     {
         string itemId = item.QualifiedItemId;
         if (FishingLines.IsHidden(itemId, showUncaughtFish))
@@ -54,12 +54,12 @@ internal class MineFishingSource : IItemSource
         FishingTile tile = new(this.Mine.Value, null, null);
         LocationClimate climate = LocationClimate.Get(tile.Location);
         LocationCatches catches = new("UndergroundMine", tile.Location, tile, this.Reader);
-        FishingSetup current = FishingSetup.FromPlayer(Game1.player);
+        FishingSetup current = new(player);
         foreach (SpecialFish floor in MineFishingSource.Floors)
         {
             // skip if it can't be caught
             bool usesLocationData = floor.Floor < MineFishingSource.FirstLavaFloor;
-            CatchWay[] ways = usesLocationData ? catches.GetWays(itemId).ToArray() : [];
+            CatchWay[] ways = usesLocationData ? catches.GetWays(itemId, player).ToArray() : [];
             if (ways.Length == 0 && itemId != floor.FishId && !MineFishingSource.Trash.Contains(itemId) && (usesLocationData || itemId != "(O)CaveJelly"))
                 continue;
 
@@ -89,7 +89,7 @@ internal class MineFishingSource : IItemSource
         double left = 1;
 
         // special fish
-        if (!setup.IsTrainingRod)
+        if (!setup.Rod.IsTrainingRod)
         {
             double chance = floor.GetChance(setup);
             Add(floor.FishId, chance);
@@ -106,7 +106,7 @@ internal class MineFishingSource : IItemSource
             }
             else
             {
-                double jellyChance = left * Math.Clamp(0.05 + Game1.player.LuckLevel * 0.05, 0, 1);
+                double jellyChance = left * Math.Clamp(0.05 + setup.Player.LuckLevel * 0.05, 0, 1);
                 Add("(O)CaveJelly", jellyChance);
                 left -= jellyChance;
             }
@@ -137,9 +137,9 @@ internal class MineFishingSource : IItemSource
         public double GetChance(FishingSetup setup)
         {
             double bonus = 1 + 0.4 * setup.FishingLevel + 0.1 * setup.Depth;
-            if (setup.HasCuriosityLure)
+            if (setup.Rod.HasCuriosityLure)
                 bonus += 5;
-            if (setup.BaitName.Contains(this.FishName))
+            if (setup.Rod.BaitName.Contains(this.FishName))
                 bonus += 10;
 
             return Math.Clamp(this.BaseChance + this.BonusMultiplier * bonus, 0, 1);

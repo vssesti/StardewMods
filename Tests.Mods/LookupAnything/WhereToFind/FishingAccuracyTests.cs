@@ -192,13 +192,13 @@ internal class FishingAccuracyTests
         Dictionary<string, FindLine> lines = [];
         foreach (string id in itemIds)
         {
-            PlaceLine[] now = source.GetLines(id, place).Where(p => p.FishingLine.IsNow).ToArray();
+            PlaceLine[] now = source.GetLines(id, place, PlayerValues.FromPlayer(Game1.player)).Where(p => p.FishingLine.IsNow).ToArray();
             if (now.Length > 0)
                 lines.Add(id, now.Single().Line! with { Amount = FindAmount.One }); // the fishing minigame multiplies the fish later
         }
         bool isIsland = place.Location is IslandLocation;
         if (hasWalnuts && isIsland)
-            lines["(O)73"] = source.GetLines(ItemRegistry.Create("(O)73"), true).Single(p => p.Conditions.Any(text => text.StartsWith("until")));
+            lines["(O)73"] = source.GetLines(ItemRegistry.Create("(O)73"), true, PlayerValues.FromPlayer(Game1.player)).Single(p => p.Conditions.Any(text => text.StartsWith("until")));
 
         // let the game's code fish there
         Farmer player = Game1.player;

@@ -49,7 +49,7 @@ internal class FishingSource : IItemSource
     }
 
     /// <inheritdoc />
-    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish)
+    public IEnumerable<FindLine> GetLines(Item item, bool showUncaughtFish, PlayerValues player)
     {
         string itemId = item.QualifiedItemId;
         if (FishingLines.IsHidden(itemId, showUncaughtFish))
@@ -58,7 +58,7 @@ internal class FishingSource : IItemSource
         // get lines for each place
         FishingPlace[] places = this.Places.GetAll();
         PlaceLine[] lines = places
-            .SelectMany(place => this.GetLines(itemId, place))
+            .SelectMany(place => this.GetLines(itemId, place, player))
             .ToArray();
 
         // combine them
@@ -73,7 +73,8 @@ internal class FishingSource : IItemSource
     /// <summary>Get the lines for an item in one place.</summary>
     /// <param name="itemId">The qualified item ID.</param>
     /// <param name="place">The place.</param>
-    public IEnumerable<PlaceLine> GetLines(string itemId, FishingPlace place)
+    /// <param name="player">The player's values.</param>
+    public IEnumerable<PlaceLine> GetLines(string itemId, FishingPlace place, PlayerValues player)
     {
         if (!place.CanCatch(itemId, () => this.GetPools(place).SelectMany(p => p.Catches.GetItemIds())))
             return [];
@@ -82,14 +83,14 @@ internal class FishingSource : IItemSource
         (LocationCatches Catches, double Share)[] pools = this.GetPools(place);
         CatchWay[] ways = pools
             .Where(p => p.Share > 0)
-            .SelectMany(p => p.Catches.GetWays(itemId))
+            .SelectMany(p => p.Catches.GetWays(itemId, player))
             .Where(p => place.SpotEntries?.Contains(p.Spawn) != false)
             .ToArray();
         if (ways.Length == 0)
             return [];
 
         // get lines
-        FishingSetup current = FishingSetup.FromPlayer(Game1.player) with { Depth = place.Depth };
+        FishingSetup current = new(player, place.Depth);
         bool isShared = ways.Any(p => p.IsShared);
         double share = place.Location is IslandLocation && FishingSource.HasGoldenWalnutsLeft() ? 1 - FishingSource.GoldenWalnutChance : 1;
         return FishingLines
